@@ -91,6 +91,7 @@ public sealed class AchievementGuideService
         }
 
         var sources = new List<GuideSourceLink>();
+        var imageUrls = new List<string>();
         var summaryBuilder = new StringBuilder();
 
         if (topExcerpts.Count > 0)
@@ -100,6 +101,15 @@ public sealed class AchievementGuideService
                 summaryBuilder.AppendLine($"📘 Guía de Steam: «{ex.GuideTitle}» — {ex.SectionTitle}");
                 summaryBuilder.AppendLine(ex.ExcerptText);
                 summaryBuilder.AppendLine();
+
+                if (ex.ImageUrls is not null)
+                {
+                    foreach (var img in ex.ImageUrls)
+                    {
+                        if (!imageUrls.Contains(img, StringComparer.OrdinalIgnoreCase) && imageUrls.Count < 6)
+                            imageUrls.Add(img);
+                    }
+                }
 
                 sources.Add(new GuideSourceLink
                 {
@@ -174,6 +184,7 @@ public sealed class AchievementGuideService
             SummaryText = finalSummary,
             Sources = sources,
             FallbackSearchLinks = fallbackLinks,
+            ImageUrls = imageUrls,
             FetchedAt = DateTimeOffset.Now,
             HasExtractedContent = hasExtracted || isAiEnhanced,
             IsAiEnhanced = isAiEnhanced
@@ -322,6 +333,13 @@ public sealed class AchievementGuideService
                 Title = "Buscar guía en TrueSteamAchievements / Web",
                 Url = $"https://duckduckgo.com/?q={Uri.EscapeDataString($"\"{game.Name}\" \"{searchName}\" achievement guide")}",
                 SourceName = "Búsqueda Web",
+                IsDirectReference = false
+            },
+            new()
+            {
+                Title = "Ver logros y guías en SteamHunters",
+                Url = $"https://steamhunters.com/apps/{game.AppId}/achievements",
+                SourceName = "SteamHunters",
                 IsDirectReference = false
             },
             new()

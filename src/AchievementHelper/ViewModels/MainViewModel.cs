@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Threading;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
 using Microsoft.Win32;
@@ -26,8 +27,11 @@ public sealed class MainViewModel : ObservableObject
     private readonly SettingsService _settingsService;
     private readonly SteamService _steamService;
     private readonly AchievementGuideService _guideService;
+    private readonly UpdateCheckerService _updateChecker;
+    private readonly DispatcherTimer _autoRefreshTimer;
 
     private List<SteamGame> _userLibraryGames = new();
+    private HashSet<int> _installedAppIds = new();
     private List<AchievementItem> _allAchievements = new();
     private CancellationTokenSource? _achievementsCts;
     private CancellationTokenSource? _guideCts;
@@ -59,6 +63,14 @@ public sealed class MainViewModel : ObservableObject
     private string _statusMessage = "Configura tu perfil de Steam para comenzar.";
     private string? _errorMessage;
     private bool _isShowingStoreResults;
+    private bool _onlyInstalledGamesFilter;
+    private bool _isAlwaysOnTop;
+    private bool _isCompactMode;
+    private bool _isAutoRefreshEnabled;
+    private string _selectedTagFilter = "Todas";
+    private string _friendProfileInput = string.Empty;
+    private string _friendComparisonSummary = string.Empty;
+    private AppUpdateInfo? _availableUpdate;
 
     public MainViewModel()
         : this(new SettingsService(), new SteamService())
@@ -70,6 +82,13 @@ public sealed class MainViewModel : ObservableObject
         _settingsService = settingsService;
         _steamService = steamService;
         _guideService = new AchievementGuideService(_steamService, _settingsService);
+        _updateChecker = new UpdateCheckerService(_steamService.Http);
+        _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        _autoRefreshTimer.Tick += async (_, _) =>
+        {
+            if (IsAutoRefreshEnabled && SelectedGame is not null && !IsBusyAchievements)
+                await LoadAchievementsForSelectedGameAsync(SelectedGame, preserveSelection: true);
+        };
 
         SortOptions = new[]
         {
@@ -79,6 +98,9 @@ public sealed class MainViewModel : ObservableObject
             "Fecha de desbloqueo (recientes)"
         };
 
+        TagFilterOptions = new[] { "Todas", "Solo fijados", "Perdible", "Multijugador", "DLC" };
+        AchievementTagOptions = new[] { "", "Perdible", "Multijugador", "DLC" };
+
         AiProviderOptions = new[]
         {
             AiGuideSummarizer.ProviderNone,
@@ -87,10 +109,14 @@ public sealed class MainViewModel : ObservableObject
         };
 
         ToggleSettingsCommand = new RelayCommand(_ => IsSettingsExpanded = !IsSettingsExpanded);
+        ToggleAlwaysOnTopCommand = new RelayCommand(_ => IsAlwaysOnTop = !IsAlwaysOnTop);
+        ToggleCompactModeCommand = new RelayCommand(_ => IsCompactMode = !IsCompactMode);
+        ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
         ConnectAndLoadGamesCommand = new AsyncRelayCommand(ConnectAndLoadGamesAsync);
         SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
         SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
         ShowLibraryGamesCommand = new RelayCommand(_ => ShowLibraryGames());
+        LaunchGameCommand = new RelayCommand(_ => LaunchSelectedGame(), _ => SelectedGame is not null);
         SelectTabCommand = new RelayCommand(param =>
         {
             if (param is AchievementFilterTab tab)
@@ -102,6 +128,11 @@ public sealed class MainViewModel : ObservableObject
         FetchAllMissingGuidesCommand = new AsyncRelayCommand(FetchAllMissingGuidesAsync, () => MissingCount > 0 && SelectedGame is not null && !IsBatchFetchingGuides);
         CancelBatchGuidesCommand = new RelayCommand(_ => _batchGuidesCts?.Cancel(), _ => IsBatchFetchingGuides);
         ExportMissingGuidesCommand = new AsyncRelayCommand(ExportMissingGuidesAsync, () => MissingCount > 0 && SelectedGame is not null);
+        TogglePinAchievementCommand = new AsyncRelayCommand(TogglePinSelectedAchievementAsync, () => SelectedGame is not null && SelectedAchievement is not null);
+        SetAchievementTagCommand = new RelayCommand(param => _ = SetSelectedAchievementTagAsync(param as string ?? string.Empty));
+        CompareWithFriendCommand = new AsyncRelayCommand(CompareWithFriendAsync, () => SelectedGame is not null && !string.IsNullOrWhiteSpace(FriendProfileInput));
+        ClearFriendComparisonCommand = new RelayCommand(_ => ClearFriendComparison());
+        TranslateGuideCommand = new RelayCommand(_ => TranslateSelectedGuide());
         OpenUrlCommand = new RelayCommand(param => OpenExternalUrl(param as string));
         CopyUrlCommand = new RelayCommand(param => CopyTextToClipboard(param as string));
     }
@@ -109,18 +140,29 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<SteamGame> DisplayedGames { get; } = new();
     public ObservableCollection<AchievementItem> DisplayedAchievements { get; } = new();
     public IReadOnlyList<string> SortOptions { get; }
+    public IReadOnlyList<string> TagFilterOptions { get; }
+    public IReadOnlyList<string> AchievementTagOptions { get; }
     public IReadOnlyList<string> AiProviderOptions { get; }
 
     public RelayCommand ToggleSettingsCommand { get; }
+    public RelayCommand ToggleAlwaysOnTopCommand { get; }
+    public RelayCommand ToggleCompactModeCommand { get; }
+    public RelayCommand ToggleAutoRefreshCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
     public AsyncRelayCommand SaveAiSettingsCommand { get; }
     public AsyncRelayCommand SearchStoreGamesCommand { get; }
     public RelayCommand ShowLibraryGamesCommand { get; }
+    public RelayCommand LaunchGameCommand { get; }
     public RelayCommand SelectTabCommand { get; }
     public AsyncRelayCommand RefreshSelectedGuideCommand { get; }
     public AsyncRelayCommand FetchAllMissingGuidesCommand { get; }
     public RelayCommand CancelBatchGuidesCommand { get; }
     public AsyncRelayCommand ExportMissingGuidesCommand { get; }
+    public AsyncRelayCommand TogglePinAchievementCommand { get; }
+    public RelayCommand SetAchievementTagCommand { get; }
+    public AsyncRelayCommand CompareWithFriendCommand { get; }
+    public RelayCommand ClearFriendComparisonCommand { get; }
+    public RelayCommand TranslateGuideCommand { get; }
     public RelayCommand OpenUrlCommand { get; }
     public RelayCommand CopyUrlCommand { get; }
 
@@ -210,6 +252,85 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _isShowingStoreResults, value);
     }
 
+    public bool OnlyInstalledGamesFilter
+    {
+        get => _onlyInstalledGamesFilter;
+        set
+        {
+            if (SetProperty(ref _onlyInstalledGamesFilter, value) && !IsShowingStoreResults)
+                ApplyGameFilter();
+        }
+    }
+
+    public bool IsAlwaysOnTop
+    {
+        get => _isAlwaysOnTop;
+        set => SetProperty(ref _isAlwaysOnTop, value);
+    }
+
+    public bool IsCompactMode
+    {
+        get => _isCompactMode;
+        set => SetProperty(ref _isCompactMode, value);
+    }
+
+    public bool IsAutoRefreshEnabled
+    {
+        get => _isAutoRefreshEnabled;
+        set
+        {
+            if (SetProperty(ref _isAutoRefreshEnabled, value))
+            {
+                if (value) _autoRefreshTimer.Start();
+                else _autoRefreshTimer.Stop();
+            }
+        }
+    }
+
+    public string SelectedTagFilter
+    {
+        get => _selectedTagFilter;
+        set
+        {
+            if (SetProperty(ref _selectedTagFilter, value))
+                ApplyAchievementFilterAndSort();
+        }
+    }
+
+    public string FriendProfileInput
+    {
+        get => _friendProfileInput;
+        set
+        {
+            if (SetProperty(ref _friendProfileInput, value))
+                CompareWithFriendCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string FriendComparisonSummary
+    {
+        get => _friendComparisonSummary;
+        set
+        {
+            if (SetProperty(ref _friendComparisonSummary, value))
+                OnPropertyChanged(nameof(HasFriendComparison));
+        }
+    }
+
+    public bool HasFriendComparison => !string.IsNullOrWhiteSpace(FriendComparisonSummary);
+
+    public AppUpdateInfo? AvailableUpdate
+    {
+        get => _availableUpdate;
+        set
+        {
+            if (SetProperty(ref _availableUpdate, value))
+                OnPropertyChanged(nameof(HasAvailableUpdate));
+        }
+    }
+
+    public bool HasAvailableUpdate => AvailableUpdate is not null;
+
     public SteamGame? SelectedGame
     {
         get => _selectedGame;
@@ -218,9 +339,12 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedGame, value))
             {
                 OnPropertyChanged(nameof(HasSelectedGame));
+                LaunchGameCommand.RaiseCanExecuteChanged();
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
                 ExportMissingGuidesCommand.RaiseCanExecuteChanged();
+                CompareWithFriendCommand.RaiseCanExecuteChanged();
+                ClearFriendComparison();
                 if (value is not null)
                     _ = LoadAchievementsForSelectedGameAsync(value);
             }
@@ -312,6 +436,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(HasSelectedAchievement));
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
+                TogglePinAchievementCommand.RaiseCanExecuteChanged();
                 if (value is not null && SelectedGame is not null && !value.HasGuide && !value.IsLoadingGuide)
                     _ = LoadGuideForAchievementAsync(SelectedGame, value, forceRefresh: false);
             }
@@ -353,6 +478,9 @@ public sealed class MainViewModel : ObservableObject
 
     public async Task InitializeAsync()
     {
+        _ = CheckForUpdatesAsync();
+        _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(out _);
+
         var settings = await _settingsService.LoadSettingsAsync();
         SteamProfileInput = settings.SteamProfileInput;
         SteamApiKey = settings.SteamApiKey;
@@ -361,6 +489,15 @@ public sealed class MainViewModel : ObservableObject
         GeminiModel = string.IsNullOrWhiteSpace(settings.GeminiModel) ? "gemini-3.1-flash-lite" : settings.GeminiModel;
         OllamaEndpoint = string.IsNullOrWhiteSpace(settings.OllamaEndpoint) ? "http://localhost:11434" : settings.OllamaEndpoint;
         OllamaModel = string.IsNullOrWhiteSpace(settings.OllamaModel) ? "llama3.2" : settings.OllamaModel;
+
+        // Instant startup from local library cache
+        var cachedGames = await _settingsService.LoadLibraryCacheAsync();
+        if (cachedGames.Count > 0)
+        {
+            MarkInstalledGames(cachedGames);
+            _userLibraryGames = cachedGames;
+            ApplyGameFilter();
+        }
 
         if (!string.IsNullOrWhiteSpace(SteamProfileInput))
         {
@@ -374,6 +511,13 @@ public sealed class MainViewModel : ObservableObject
                     SelectedGame = match;
             }
         }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        var update = await _updateChecker.CheckForUpdateAsync();
+        if (update is not null)
+            AvailableUpdate = update;
     }
 
     private async Task ConnectAndLoadGamesAsync()
@@ -394,7 +538,13 @@ public sealed class MainViewModel : ObservableObject
 
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
 
-            _userLibraryGames = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(out _);
+            var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            MarkInstalledGames(games);
+            _userLibraryGames = games;
+            if (games.Count > 0)
+                await _settingsService.SaveLibraryCacheAsync(games);
+
             _isShowingStoreResults = false;
             OnPropertyChanged(nameof(IsShowingStoreResults));
             ApplyGameFilter();
@@ -458,17 +608,29 @@ public sealed class MainViewModel : ObservableObject
     {
         DisplayedGames.Clear();
         var query = GameSearchQuery.Trim();
-        var filtered = string.IsNullOrEmpty(query)
-            ? _userLibraryGames
-            : _userLibraryGames.Where(g =>
+        IEnumerable<SteamGame> filtered = _userLibraryGames;
+
+        if (OnlyInstalledGamesFilter)
+            filtered = filtered.Where(g => g.IsInstalled);
+
+        if (!string.IsNullOrEmpty(query))
+        {
+            filtered = filtered.Where(g =>
                 g.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 g.AppId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal));
+        }
 
-        foreach (var g in filtered)
+        foreach (var g in filtered.OrderByDescending(g => g.IsInstalled).ThenByDescending(g => g.PlaytimeMinutes))
             DisplayedGames.Add(g);
     }
 
-    private async Task LoadAchievementsForSelectedGameAsync(SteamGame game)
+    private void MarkInstalledGames(List<SteamGame> games)
+    {
+        foreach (var g in games)
+            g.IsInstalled = _installedAppIds.Contains(g.AppId);
+    }
+
+    private async Task LoadAchievementsForSelectedGameAsync(SteamGame game, bool preserveSelection = false)
     {
         if (string.IsNullOrWhiteSpace(ResolvedSteamId64))
         {
@@ -483,20 +645,28 @@ public sealed class MainViewModel : ObservableObject
         ErrorMessage = null;
         IsBusyAchievements = true;
         StatusMessage = $"Descargando logros de {game.Name}...";
-        SelectedAchievement = null;
+        var prevApiName = preserveSelection ? SelectedAchievement?.ApiName : null;
+        if (!preserveSelection)
+            SelectedAchievement = null;
 
         try
         {
             var items = await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, game.AppId, SteamApiKey, ct);
             if (ct.IsCancellationRequested) return;
 
-            // Attach any locally cached guides right away
+            // Attach locally cached guides and user pins/tags
             var cache = await _settingsService.LoadGuidesCacheAsync(ct);
+            var notes = await _settingsService.LoadNotesAsync(ct);
             foreach (var item in items)
             {
                 var key = SettingsService.BuildCacheKey(game.AppId, item.ApiName);
                 if (cache.TryGetValue(key, out var guide))
                     item.Guide = guide;
+                if (notes.TryGetValue(key, out var note))
+                {
+                    item.IsPinned = note.IsPinned;
+                    item.UserTag = note.Tag;
+                }
             }
 
             _allAchievements = items;
@@ -504,11 +674,14 @@ public sealed class MainViewModel : ObservableObject
 
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings(game), ct);
 
-            // Default to Missing tab if there are missing achievements
-            SelectedTab = MissingCount > 0 ? AchievementFilterTab.Missing : AchievementFilterTab.Unlocked;
+            if (!preserveSelection)
+                SelectedTab = MissingCount > 0 ? AchievementFilterTab.Missing : AchievementFilterTab.Unlocked;
+
             ApplyAchievementFilterAndSort();
 
-            SelectedAchievement = DisplayedAchievements.FirstOrDefault();
+            SelectedAchievement = !string.IsNullOrEmpty(prevApiName)
+                ? DisplayedAchievements.FirstOrDefault(a => a.ApiName == prevApiName) ?? DisplayedAchievements.FirstOrDefault()
+                : DisplayedAchievements.FirstOrDefault();
 
             StatusMessage = MissingCount > 0
                 ? $"{game.Name}: {UnlockedCount} completados, te faltan {MissingCount} logros."
@@ -546,6 +719,13 @@ public sealed class MainViewModel : ObservableObject
         if (OnlyHiddenFilter)
             query = query.Where(a => a.IsHidden);
 
+        query = SelectedTagFilter switch
+        {
+            "Solo fijados" => query.Where(a => a.IsPinned),
+            "Perdible" or "Multijugador" or "DLC" => query.Where(a => string.Equals(a.UserTag, SelectedTagFilter, StringComparison.OrdinalIgnoreCase)),
+            _ => query
+        };
+
         if (!string.IsNullOrWhiteSpace(AchievementFilterText))
         {
             var term = AchievementFilterText.Trim();
@@ -558,15 +738,19 @@ public sealed class MainViewModel : ObservableObject
         query = SelectedSortOption switch
         {
             "Más difíciles / raros primero (% global bajo)" => query
-                .OrderBy(a => a.GlobalUnlockPercent ?? double.MaxValue)
+                .OrderByDescending(a => a.IsPinned)
+                .ThenBy(a => a.GlobalUnlockPercent ?? double.MaxValue)
                 .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
             "Alfabético (A - Z)" => query
-                .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+                .OrderByDescending(a => a.IsPinned)
+                .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
             "Fecha de desbloqueo (recientes)" => query
-                .OrderByDescending(a => a.UnlockTime ?? DateTimeOffset.MinValue)
+                .OrderByDescending(a => a.IsPinned)
+                .ThenByDescending(a => a.UnlockTime ?? DateTimeOffset.MinValue)
                 .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
             _ => query
-                .OrderByDescending(a => a.GlobalUnlockPercent ?? -1.0)
+                .OrderByDescending(a => a.IsPinned)
+                .ThenByDescending(a => a.GlobalUnlockPercent ?? -1.0)
                 .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
         };
 
@@ -732,6 +916,92 @@ public sealed class MainViewModel : ObservableObject
 
         await File.WriteAllTextAsync(dlg.FileName, sb.ToString(), Encoding.UTF8);
         StatusMessage = $"Checklist exportado en {dlg.FileName}";
+    }
+
+    private void LaunchSelectedGame()
+    {
+        if (SelectedGame is null)
+            return;
+        Process.Start(new ProcessStartInfo(SelectedGame.PlaySteamUrl) { UseShellExecute = true });
+    }
+
+    private async Task TogglePinSelectedAchievementAsync()
+    {
+        if (SelectedGame is null || SelectedAchievement is null)
+            return;
+
+        SelectedAchievement.IsPinned = !SelectedAchievement.IsPinned;
+        await _settingsService.SaveNoteAsync(
+            SelectedGame.AppId,
+            SelectedAchievement.ApiName,
+            new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
+        ApplyAchievementFilterAndSort();
+    }
+
+    private async Task SetSelectedAchievementTagAsync(string tag)
+    {
+        if (SelectedGame is null || SelectedAchievement is null)
+            return;
+
+        SelectedAchievement.UserTag = string.Equals(SelectedAchievement.UserTag, tag, StringComparison.OrdinalIgnoreCase)
+            ? string.Empty
+            : tag;
+
+        await _settingsService.SaveNoteAsync(
+            SelectedGame.AppId,
+            SelectedAchievement.ApiName,
+            new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
+        ApplyAchievementFilterAndSort();
+    }
+
+    private async Task CompareWithFriendAsync()
+    {
+        if (SelectedGame is null || string.IsNullOrWhiteSpace(FriendProfileInput))
+            return;
+
+        ErrorMessage = null;
+        StatusMessage = $"Comparando logros de {SelectedGame.Name} con '{FriendProfileInput.Trim()}'...";
+        try
+        {
+            var friendId = await _steamService.ResolveSteamId64Async(FriendProfileInput, SteamApiKey);
+            var friendItems = await _steamService.GetGameAchievementsAsync(friendId, SelectedGame.AppId, SteamApiKey);
+            var lookup = friendItems.ToDictionary(a => a.ApiName, a => a.IsUnlocked, StringComparer.OrdinalIgnoreCase);
+
+            int friendUnlockedCount = 0;
+            int bothMissing = 0;
+            foreach (var item in _allAchievements)
+            {
+                bool fUnlocked = lookup.TryGetValue(item.ApiName, out bool u) && u;
+                item.FriendUnlocked = fUnlocked;
+                if (fUnlocked) friendUnlockedCount++;
+                if (!item.IsUnlocked && !fUnlocked) bothMissing++;
+            }
+
+            FriendComparisonSummary = $"Amigo: {friendUnlockedCount}/{_allAchievements.Count} • Faltan a ambos: {bothMissing}";
+            StatusMessage = $"Comparación completada ({FriendComparisonSummary}).";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo comparar con el amigo: {ex.Message}";
+        }
+    }
+
+    private void ClearFriendComparison()
+    {
+        FriendComparisonSummary = string.Empty;
+        foreach (var item in _allAchievements)
+            item.FriendUnlocked = null;
+    }
+
+    private void TranslateSelectedGuide()
+    {
+        var text = SelectedAchievement?.Guide?.SummaryText;
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var trimmed = text.Length > 1500 ? text[..1500] : text;
+        var url = $"https://translate.google.com/?sl=auto&tl=es&text={Uri.EscapeDataString(trimmed)}";
+        OpenExternalUrl(url);
     }
 
     private async Task SaveAiSettingsAsync()

@@ -10,9 +10,12 @@ public sealed class SteamGame
     public int AppId { get; init; }
     public string Name { get; init; } = string.Empty;
     public int PlaytimeMinutes { get; init; }
+    public bool IsInstalled { get; set; }
 
     public string HeaderImageUrl =>
         $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{AppId}/header.jpg";
+
+    public string PlaySteamUrl => $"steam://run/{AppId}";
 
     public string PlaytimeFormatted => PlaytimeMinutes switch
     {

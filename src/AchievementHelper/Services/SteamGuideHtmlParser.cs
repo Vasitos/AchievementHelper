@@ -16,7 +16,8 @@ public sealed record ExtractedGuideExcerpt(
     string SectionTitle,
     string ExcerptText,
     string SourceUrl,
-    int MatchScore);
+    int MatchScore,
+    List<string>? ImageUrls = null);
 
 /// <summary>
 /// Pure HTML parser for Steam Community Guide search results and guide detail sections.
@@ -52,6 +53,9 @@ public static partial class SteamGuideHtmlParser
 
     [GeneratedRegex(@"[ \t]+")]
     private static partial Regex HorizontalWhitespaceRegex();
+
+    [GeneratedRegex(@"<img\b[^>]*\bsrc\s*=\s*[""'](?<src>https?://[^""']+)[""'][^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex ImgSrcRegex();
 
     [GeneratedRegex(@"\n{3,}")]
     private static partial Regex MultipleNewlinesRegex();
@@ -179,7 +183,8 @@ public static partial class SteamGuideHtmlParser
                         string.IsNullOrWhiteSpace(section.Title) ? titleHit.Raw : section.Title,
                         text,
                         sectionUrl,
-                        score));
+                        score,
+                        ExtractImageUrls(section.DescriptionHtml)));
                     continue;
                 }
             }
@@ -229,7 +234,8 @@ public static partial class SteamGuideHtmlParser
                         string.IsNullOrWhiteSpace(section.Title) ? "Sección de guía" : section.Title,
                         snippet,
                         sectionUrl,
-                        65));
+                        65,
+                        ExtractImageUrls(section.DescriptionHtml)));
                     break; // One best match per section
                 }
             }
@@ -239,6 +245,33 @@ public static partial class SteamGuideHtmlParser
             .OrderByDescending(e => e.MatchScore)
             .ThenByDescending(e => e.ExcerptText.Length)
             .ToList();
+    }
+
+    public static List<string> ExtractImageUrls(string html)
+    {
+        var urls = new List<string>();
+        if (string.IsNullOrWhiteSpace(html))
+            return urls;
+
+        foreach (Match m in ImgSrcRegex().Matches(html))
+        {
+            var src = WebUtility.HtmlDecode(m.Groups["src"].Value.Trim());
+            if (src.Contains("emoticon", StringComparison.OrdinalIgnoreCase) ||
+                src.Contains("spacer", StringComparison.OrdinalIgnoreCase) ||
+                src.Contains("economy/emoticon", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (Uri.TryCreate(src, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                !urls.Contains(src, StringComparer.OrdinalIgnoreCase))
+            {
+                urls.Add(src);
+                if (urls.Count >= 6)
+                    break;
+            }
+        }
+
+        return urls;
     }
 
     public static string CleanHtmlToReadableText(string html)

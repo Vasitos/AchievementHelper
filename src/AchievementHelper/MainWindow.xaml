@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Achievement Helper para Steam"
         Icon="Assets/app_icon.ico"
+        Topmost="{Binding IsAlwaysOnTop, Mode=OneWay}"
         Width="1320" Height="840"
         MinWidth="1020" MinHeight="660"
         WindowStartupLocation="CenterScreen">
@@ -29,6 +30,24 @@
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                            Content="{Binding AvailableUpdate.LatestVersion, StringFormat='⬆ Nueva versión {0}'}"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Padding="10,5" FontSize="11" Margin="0,0,8,0"
+                            Command="{Binding OpenUrlCommand}"
+                            CommandParameter="{Binding AvailableUpdate.ReleaseUrl}" />
+                    <ToggleButton Content="📌 Flotante"
+                                  IsChecked="{Binding IsAlwaysOnTop, Mode=TwoWay}"
+                                  ToolTip="Mantener la ventana siempre encima mientras juegas"
+                                  Margin="0,0,6,0" Padding="8,5" FontSize="11" Cursor="Hand" />
+                    <ToggleButton Content="🪟 Mini"
+                                  IsChecked="{Binding IsCompactMode, Mode=TwoWay}"
+                                  ToolTip="Ocultar barra de juegos para vista compacta"
+                                  Margin="0,0,6,0" Padding="8,5" FontSize="11" Cursor="Hand" />
+                    <ToggleButton Content="⏱ Auto 60s"
+                                  IsChecked="{Binding IsAutoRefreshEnabled, Mode=TwoWay}"
+                                  ToolTip="Actualizar logros automáticamente cada 60 segundos"
+                                  Margin="0,0,10,0" Padding="8,5" FontSize="11" Cursor="Hand" />
                     <Border Visibility="{Binding HasConnectedProfile, Converter={StaticResource BoolToVis}}"
                             Background="#1B3A2A" BorderBrush="{StaticResource SuccessBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="10,5" Margin="0,0,10,0" VerticalAlignment="Center">
@@ -179,7 +198,7 @@
         <!-- Row 3: Main 3-Column Workspace -->
         <Grid Grid.Row="3" Margin="14">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="290" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="12" />
@@ -187,9 +206,12 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: Games -->
-            <Border Grid.Column="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
+            <Border Grid.Column="0" Width="290"
+                    Visibility="{Binding IsCompactMode, Converter={StaticResource InvBoolToVis}}"
+                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                 <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -205,7 +227,7 @@
                                 Command="{Binding ShowLibraryGamesCommand}" />
                     </DockPanel>
 
-                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <Grid Grid.Row="1" Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="6" />
@@ -222,12 +244,18 @@
                                 Command="{Binding SearchStoreGamesCommand}" />
                     </Grid>
 
-                    <TextBlock Grid.Row="2"
+                    <CheckBox Grid.Row="2"
+                              Content="Solo instalados en este PC"
+                              IsChecked="{Binding OnlyInstalledGamesFilter, Mode=TwoWay}"
+                              Visibility="{Binding IsShowingStoreResults, Converter={StaticResource InvBoolToVis}}"
+                              Margin="0,0,0,6" FontSize="12" />
+
+                    <TextBlock Grid.Row="3"
                                Text="Buscando..."
                                Visibility="{Binding IsBusyGames, Converter={StaticResource BoolToVis}}"
                                Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6" />
 
-                    <ListBox Grid.Row="3"
+                    <ListBox Grid.Row="4"
                              Style="{StaticResource DarkListBoxStyle}"
                              ItemContainerStyle="{StaticResource DarkListBoxItemStyle}"
                              ItemsSource="{Binding DisplayedGames}"
@@ -250,6 +278,10 @@
                                             <TextBlock Text="{Binding PlaytimeFormatted, StringFormat=' • {0}'}"
                                                        FontSize="11" Foreground="{StaticResource AccentBrush}"
                                                        Visibility="{Binding PlaytimeFormatted, Converter={StaticResource NullToVis}}" />
+                                            <Border Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}"
+                                                    Background="#1E3323" CornerRadius="3" Padding="4,0" Margin="5,0,0,0">
+                                                <TextBlock Text="PC" FontSize="9" FontWeight="Bold" Foreground="{StaticResource SuccessBrush}" />
+                                            </Border>
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
@@ -287,6 +319,10 @@
                                 <DockPanel>
                                     <TextBlock Text="{Binding SelectedGame.Name}" FontSize="16" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                        <Button Content="▶ Jugar"
+                                                Style="{StaticResource PrimaryButtonStyle}"
+                                                Padding="10,4" FontSize="11" Margin="0,0,6,0"
+                                                Command="{Binding LaunchGameCommand}" />
                                         <Button Content="Cargar todas las guías"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Padding="10,4" FontSize="11" Margin="0,0,6,0"
@@ -375,30 +411,68 @@
                         </RadioButton>
                     </Grid>
 
-                    <!-- Filter & Sort Bar -->
-                    <Grid Grid.Row="2" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="10" />
-                            <ColumnDefinition Width="220" />
-                            <ColumnDefinition Width="10" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                    <!-- Filter, Sort & Friend Compare Bar -->
+                    <StackPanel Grid.Row="2" Margin="0,0,0,10">
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="175" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="115" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                        <TextBox Grid.Column="0"
-                                 Style="{StaticResource DarkTextBoxStyle}"
-                                 Text="{Binding AchievementFilterText, UpdateSourceTrigger=PropertyChanged}"
-                                 Tag="Filtrar logros por nombre o descripción..." />
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource DarkTextBoxStyle}"
+                                     Text="{Binding AchievementFilterText, UpdateSourceTrigger=PropertyChanged}"
+                                     Tag="Filtrar logros..." />
 
-                        <ComboBox Grid.Column="2"
-                                  ItemsSource="{Binding SortOptions}"
-                                  SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}"
-                                  VerticalContentAlignment="Center" />
+                            <ComboBox Grid.Column="2"
+                                      ItemsSource="{Binding SortOptions}"
+                                      SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}"
+                                      VerticalContentAlignment="Center" />
 
-                        <CheckBox Grid.Column="4"
-                                  Content="Solo ocultos"
-                                  IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
-                    </Grid>
+                            <ComboBox Grid.Column="4"
+                                      ItemsSource="{Binding TagFilterOptions}"
+                                      SelectedItem="{Binding SelectedTagFilter, Mode=TwoWay}"
+                                      VerticalContentAlignment="Center" />
+
+                            <CheckBox Grid.Column="6"
+                                      Content="Ocultos"
+                                      IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Grid Visibility="{Binding HasSelectedGame, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource DarkTextBoxStyle}"
+                                     Padding="8,4" FontSize="12"
+                                     Text="{Binding FriendProfileInput, UpdateSourceTrigger=PropertyChanged}"
+                                     Tag="Comparar con amigo (SteamID, Vanity o URL)..." />
+                            <Button Grid.Column="2"
+                                    Content="👥 Comparar"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="10,4" FontSize="11"
+                                    Command="{Binding CompareWithFriendCommand}" />
+                            <Button Grid.Column="4"
+                                    Content="Limpiar"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="8,4" FontSize="11"
+                                    Visibility="{Binding HasFriendComparison, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding ClearFriendComparisonCommand}" />
+                        </Grid>
+                        <TextBlock Text="{Binding FriendComparisonSummary}"
+                                   Visibility="{Binding HasFriendComparison, Converter={StaticResource BoolToVis}}"
+                                   FontSize="11" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0" />
+                    </StackPanel>
 
                     <!-- Achievements List -->
                     <Grid Grid.Row="3">
@@ -422,10 +496,15 @@
 
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="📌 " Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" FontSize="13" />
                                                 <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" />
                                                 <Border Visibility="{Binding IsHidden, Converter={StaticResource BoolToVis}}"
                                                         Background="#312E59" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                                     <TextBlock Text="OCULTO" FontSize="10" FontWeight="Bold" Foreground="#C4B5FD" />
+                                                </Border>
+                                                <Border Visibility="{Binding HasUserTag, Converter={StaticResource BoolToVis}}"
+                                                        Background="#3D2B1F" CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding UserTag}" FontSize="10" FontWeight="Bold" Foreground="#FDBA74" />
                                                 </Border>
                                                 <Border Visibility="{Binding HasGuide, Converter={StaticResource BoolToVis}}"
                                                         Background="#1B3A4B" CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
@@ -435,10 +514,17 @@
                                             <TextBlock Text="{Binding EffectiveDescription}"
                                                        Foreground="{StaticResource TextSecondaryBrush}"
                                                        FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            <StackPanel Visibility="{Binding HasProgress, Converter={StaticResource BoolToVis}}" Margin="0,5,0,0">
+                                                <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}" />
+                                                <TextBlock Text="{Binding ProgressLabel}" FontSize="10" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="10,0,0,0">
                                             <TextBlock Text="{Binding RarityLabel}" FontSize="11" HorizontalAlignment="Right" Foreground="{StaticResource TextSecondaryBrush}" />
+                                            <TextBlock Text="{Binding FriendStatusLabel}" FontSize="11" HorizontalAlignment="Right"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       Visibility="{Binding HasFriendComparison, Converter={StaticResource BoolToVis}}" Margin="0,2,0,0" />
                                             <TextBlock Text="{Binding UnlockDateFormatted}" FontSize="11" HorizontalAlignment="Right"
                                                        Foreground="{StaticResource SuccessBrush}"
                                                        Visibility="{Binding IsUnlocked, Converter={StaticResource BoolToVis}}" Margin="0,3,0,0" />
@@ -494,9 +580,29 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Border Background="{StaticResource CardBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+                            <Border Background="{StaticResource CardBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,10">
                                 <TextBlock Text="{Binding SelectedAchievement.EffectiveDescription}" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}" />
                             </Border>
+
+                            <!-- Pin & Tag Actions -->
+                            <WrapPanel Margin="0,0,0,12">
+                                <Button Content="📌 Fijar"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                        Command="{Binding TogglePinAchievementCommand}" />
+                                <Button Content="Perdible"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="Perdible" />
+                                <Button Content="Multijugador"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="Multijugador" />
+                                <Button Content="DLC"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Padding="8,4" FontSize="11" Margin="0,0,0,4"
+                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="DLC" />
+                            </WrapPanel>
 
                             <!-- Mini-Guide Header -->
                             <DockPanel Margin="0,0,0,8">
@@ -508,11 +614,16 @@
                                         <TextBlock Text="✨ IA" FontSize="10" FontWeight="Bold" Foreground="#DDD6FE" />
                                     </Border>
                                 </StackPanel>
-                                <Button Content="🔄 Actualizar"
-                                        DockPanel.Dock="Right"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="8,4" FontSize="11"
-                                        Command="{Binding RefreshSelectedGuideCommand}" />
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                    <Button Content="🌐 Traducir"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="8,4" FontSize="11" Margin="0,0,6,0"
+                                            Command="{Binding TranslateGuideCommand}" />
+                                    <Button Content="🔄 Actualizar"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Padding="8,4" FontSize="11"
+                                            Command="{Binding RefreshSelectedGuideCommand}" />
+                                </StackPanel>
                             </DockPanel>
 
                             <Border Background="#242424" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12"
@@ -527,7 +638,7 @@
 
                             <!-- Guide Content -->
                             <StackPanel Visibility="{Binding SelectedAchievement.Guide, Converter={StaticResource NullToVis}}">
-                                <Border Background="#141414" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,14">
+                                <Border Background="#141414" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,12">
                                     <TextBox Text="{Binding SelectedAchievement.Guide.SummaryText, Mode=OneWay}"
                                              IsReadOnly="True"
                                              TextWrapping="Wrap"
@@ -536,6 +647,28 @@
                                              Foreground="{StaticResource TextPrimaryBrush}"
                                              FontSize="13" />
                                 </Border>
+
+                                <!-- Guide Images / Maps -->
+                                <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.ImageUrls}" Margin="0,0,0,12">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource LinkButtonStyle}"
+                                                    Padding="0" Margin="0,0,8,8"
+                                                    ToolTip="Abrir imagen completa en el navegador"
+                                                    Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}">
+                                                <Border Width="116" Height="72" CornerRadius="6" ClipToBounds="True" Background="#141414" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                                    <Image Source="{Binding Converter={StaticResource SafeImageUrl}}" Stretch="UniformToFill" />
+                                                </Border>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
                                 <!-- Sources where info came from -->
                                 <TextBlock Text="Fuentes de donde se obtuvo la información" FontSize="13" FontWeight="Bold" Margin="0,0,0,6" />

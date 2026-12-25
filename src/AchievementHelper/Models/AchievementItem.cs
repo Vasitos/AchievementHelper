@@ -11,6 +11,9 @@ public sealed class AchievementItem : ObservableObject
     private AchievementGuide? _guide;
     private bool _isLoadingGuide;
     private string? _guideError;
+    private bool _isPinned;
+    private string _userTag = string.Empty;
+    private bool? _friendUnlocked;
 
     public string ApiName { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
@@ -20,6 +23,8 @@ public sealed class AchievementItem : ObservableObject
     public bool IsUnlocked { get; init; }
     public DateTimeOffset? UnlockTime { get; init; }
     public double? GlobalUnlockPercent { get; set; }
+    public double? ProgressCurrent { get; set; }
+    public double? ProgressMax { get; set; }
     public string IconUrl { get; init; } = string.Empty;
     public string IconGrayUrl { get; init; } = string.Empty;
 
@@ -49,6 +54,53 @@ public sealed class AchievementItem : ObservableObject
         : (IsUnlocked ? "Desbloqueado" : "Pendiente");
 
     public string StatusBadgeText => IsUnlocked ? "DESBLOQUEADO" : "FALTANTE";
+
+    public bool HasProgress => !IsUnlocked && ProgressCurrent.HasValue && ProgressMax.HasValue && ProgressMax.Value > 0;
+    public double ProgressPercent => HasProgress
+        ? Math.Clamp(ProgressCurrent!.Value * 100.0 / ProgressMax!.Value, 0.0, 100.0)
+        : 0.0;
+    public string ProgressLabel => HasProgress
+        ? $"Progreso: {ProgressCurrent!.Value.ToString("0.##", CultureInfo.InvariantCulture)} / {ProgressMax!.Value.ToString("0.##", CultureInfo.InvariantCulture)}"
+        : string.Empty;
+
+    public bool IsPinned
+    {
+        get => _isPinned;
+        set => SetProperty(ref _isPinned, value);
+    }
+
+    public string UserTag
+    {
+        get => _userTag;
+        set
+        {
+            if (SetProperty(ref _userTag, value))
+                OnPropertyChanged(nameof(HasUserTag));
+        }
+    }
+
+    public bool HasUserTag => !string.IsNullOrWhiteSpace(UserTag);
+
+    public bool? FriendUnlocked
+    {
+        get => _friendUnlocked;
+        set
+        {
+            if (SetProperty(ref _friendUnlocked, value))
+            {
+                OnPropertyChanged(nameof(HasFriendComparison));
+                OnPropertyChanged(nameof(FriendStatusLabel));
+            }
+        }
+    }
+
+    public bool HasFriendComparison => FriendUnlocked.HasValue;
+    public string FriendStatusLabel => FriendUnlocked switch
+    {
+        true => "Amigo: ✔",
+        false => "Amigo: ✘",
+        _ => string.Empty
+    };
 
     public AchievementGuide? Guide
     {

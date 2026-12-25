@@ -185,6 +185,71 @@ public static class SteamApiParser
         return map;
     }
 
+    public static Dictionary<string, double> ParseUserStatsJson(string? json)
+    {
+        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json))
+            return map;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("playerstats", out var ps))
+                return map;
+            if (!ps.TryGetProperty("stats", out var stats) || stats.ValueKind != JsonValueKind.Array)
+                return map;
+
+            foreach (var s in stats.EnumerateArray())
+            {
+                var name = s.TryGetProperty("name", out var nEl) ? nEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name) || !s.TryGetProperty("value", out var vEl))
+                    continue;
+                if (vEl.TryGetDouble(out double val))
+                    map[name] = val;
+            }
+        }
+        catch
+        {
+            // Stats are optional enrichment
+        }
+
+        return map;
+    }
+
+    public static void ApplyStatProgressToAchievements(
+        IList<AchievementItem> items,
+        IReadOnlyDictionary<string, double> userStats,
+        string? descriptionTextFallback = null)
+    {
+        if (items.Count == 0 || userStats.Count == 0)
+            return;
+
+        foreach (var item in items)
+        {
+            if (item.IsUnlocked)
+                continue;
+
+            // Match stat by exact ApiName or stripped ACH_ prefix
+            double? statVal = null;
+            if (userStats.TryGetValue(item.ApiName, out double v1))
+                statVal = v1;
+            else if (item.ApiName.StartsWith("ACH_", StringComparison.OrdinalIgnoreCase) &&
+                     userStats.TryGetValue(item.ApiName[4..], out double v2))
+                statVal = v2;
+
+            if (!statVal.HasValue)
+                continue;
+
+            // Infer target number from description (e.g. "100 enemies", "50 veces")
+            var m = System.Text.RegularExpressions.Regex.Match(item.Description ?? string.Empty, @"\b(\d{1,6})\b");
+            if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double target) && target > 1)
+            {
+                item.ProgressCurrent = Math.Min(statVal.Value, target);
+                item.ProgressMax = target;
+            }
+        }
+    }
+
     public static List<AchievementItem> ParseAndMergeAchievementsFromWebApi(
         string playerAchievementsJson,
         string? schemaEsJson,

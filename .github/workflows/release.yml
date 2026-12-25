@@ -1,0 +1,49 @@
+name: Build & Release Windows Self-Contained
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run unit tests
+        run: dotnet run --project tests/AchievementHelper.Tests -c Release
+
+      - name: Publish self-contained single-file executable
+        run: >
+          dotnet publish src/AchievementHelper/AchievementHelper.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish/win-x64
+
+      - name: Package release ZIP
+        shell: pwsh
+        run: >
+          Compress-Archive
+          -Path publish/win-x64/AchievementHelper.exe
+          -DestinationPath AchievementHelper-${{ github.ref_name }}-win-x64-standalone.zip
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            publish/win-x64/AchievementHelper.exe
+            AchievementHelper-${{ github.ref_name }}-win-x64-standalone.zip
+          generate_release_notes: true

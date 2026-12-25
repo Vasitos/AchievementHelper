@@ -10,6 +10,7 @@ public sealed class AchievementGuide
     public string? RevealedDescription { get; init; }
     public List<GuideSourceLink> Sources { get; init; } = new();
     public List<GuideSourceLink> FallbackSearchLinks { get; init; } = new();
+    public List<string> ImageUrls { get; init; } = new();
     public DateTimeOffset FetchedAt { get; init; } = DateTimeOffset.Now;
     public bool HasExtractedContent { get; init; }
     public bool IsAiEnhanced { get; init; }

@@ -144,14 +144,20 @@ public sealed class SteamService
                 var playerTask = Http.GetStringAsync(playerUrl, ct);
                 var schemaEsTask = TryGetStringAsync(schemaEsUrl, ct);
                 var schemaEnTask = TryGetStringAsync(schemaEnUrl, ct);
+                var userStatsUrl = $"https://api.steampowered.com/ISteamUserStats/GetUserStatsForGame/v2/?key={key}&steamid={Uri.EscapeDataString(steamId64)}&appid={appId}";
+                var userStatsTask = TryGetStringAsync(userStatsUrl, ct);
 
-                await Task.WhenAll(playerTask, schemaEsTask, schemaEnTask, globalPercentagesTask).ConfigureAwait(false);
+                await Task.WhenAll(playerTask, schemaEsTask, schemaEnTask, globalPercentagesTask, userStatsTask).ConfigureAwait(false);
 
-                return SteamApiParser.ParseAndMergeAchievementsFromWebApi(
+                var items = SteamApiParser.ParseAndMergeAchievementsFromWebApi(
                     await playerTask.ConfigureAwait(false),
                     await schemaEsTask.ConfigureAwait(false),
                     await schemaEnTask.ConfigureAwait(false),
                     await globalPercentagesTask.ConfigureAwait(false));
+
+                var statsMap = SteamApiParser.ParseUserStatsJson(await userStatsTask.ConfigureAwait(false));
+                SteamApiParser.ApplyStatProgressToAchievements(items, statsMap);
+                return items;
             }
             catch (SteamDataException)
             {

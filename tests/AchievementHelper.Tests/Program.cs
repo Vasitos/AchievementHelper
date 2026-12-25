@@ -266,6 +266,65 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     Assert(hiddenPrompt.Contains("ignora por completo si en Steam figura como logro oculto", StringComparison.OrdinalIgnoreCase), "Prompt should instruct AI to ignore hidden status");
 });
 
+RunTest("SecretProtector encrypts and decrypts API keys via Windows DPAPI", () =>
+{
+    var encrypted = SecretProtector.Protect("AIzaSyTestKey12345");
+    Assert(encrypted.StartsWith("dpapi:", StringComparison.Ordinal), "Expected dpapi: prefix");
+    Assert(!encrypted.Contains("AIzaSyTestKey12345", StringComparison.Ordinal), "Plaintext should not appear in protected string");
+    var decrypted = SecretProtector.Unprotect(encrypted);
+    Assert(decrypted == "AIzaSyTestKey12345", "DPAPI roundtrip failed");
+});
+
+RunTest("LocalSteamLibraryService parses libraryfolders.vdf and appmanifest_*.acf", () =>
+{
+    const string vdf = """
+    "libraryfolders"
+    {
+      "0" { "path" "C:\\Program Files (x86)\\Steam" }
+      "1" { "path" "D:\\SteamLibrary" }
+    }
+    """;
+    var paths = LocalSteamLibraryService.ParseLibraryFoldersVdf(vdf);
+    Assert(paths.Count == 2 && paths[1] == @"D:\SteamLibrary", "VDF path parse failed");
+
+    const string acf = """
+    "AppState"
+    {
+      "appid" "1091500"
+      "name" "Cyberpunk 2077"
+    }
+    """;
+    var app = LocalSteamLibraryService.ParseAppManifestAcf(acf);
+    Assert(app is { AppId: 1091500, Name: "Cyberpunk 2077" }, "ACF parse failed");
+});
+
+RunTest("SteamApiParser applies incremental stat progress and SteamGuideHtmlParser extracts images", () =>
+{
+    const string statsJson = """{ "playerstats": { "stats": [ { "name": "KILLS", "value": 42 } ] } }""";
+    var stats = SteamApiParser.ParseUserStatsJson(statsJson);
+    var list = new List<AchievementItem>
+    {
+        new() { ApiName = "ACH_KILLS", Description = "Elimina 100 enemigos", IsUnlocked = false }
+    };
+    SteamApiParser.ApplyStatProgressToAchievements(list, stats);
+    Assert(list[0].HasProgress && list[0].ProgressCurrent == 42 && list[0].ProgressMax == 100, "Stat progress failed");
+
+    const string htmlWithImages = """
+    <img src="https://steamcommunity.com/economy/emoticon/smile" />
+    <img src="https://images.steamusercontent.com/ugc/12345/map.png" />
+    """;
+    var imgs = SteamGuideHtmlParser.ExtractImageUrls(htmlWithImages);
+    Assert(imgs.Count == 1 && imgs[0].EndsWith("map.png", StringComparison.Ordinal), "Image extraction failed");
+});
+
+RunTest("UpdateCheckerService detects newer GitHub release version", () =>
+{
+    const string json = """{ "tag_name": "v1.1.0", "html_url": "https://github.com/Vasitos/AchievementHelper/releases/tag/v1.1.0" }""";
+    var update = UpdateCheckerService.ParseLatestReleaseJson(json, "1.0.0");
+    Assert(update is not null && update.LatestVersion == "v1.1.0", "Update detection failed");
+    Assert(UpdateCheckerService.ParseLatestReleaseJson(json, "1.1.0") is null, "Same version should not trigger update");
+});
+
 Console.WriteLine();
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
