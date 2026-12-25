@@ -5,7 +5,7 @@
         Icon="Assets/app_icon.ico"
         Topmost="{Binding IsAlwaysOnTop, Mode=OneWay}"
         Width="1320" Height="840"
-        MinWidth="1020" MinHeight="660"
+        MinWidth="{Binding WindowMinWidth}" MinHeight="620"
         WindowStartupLocation="CenterScreen">
 
     <Grid Background="{StaticResource BgBrush}">
@@ -80,7 +80,11 @@
                         <TextBlock Text="Perfil de Steam (URL, Vanity ID o SteamID64)" FontWeight="SemiBold" Margin="0,0,0,5" />
                         <TextBox Style="{StaticResource DarkTextBoxStyle}"
                                  Text="{Binding SteamProfileInput, UpdateSourceTrigger=PropertyChanged}"
-                                 Tag="Ej: https://steamcommunity.com/id/tu_usuario o 7656119..." />
+                                 Tag="Ej: https://steamcommunity.com/id/tu_usuario o 7656119...">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding ConnectAndLoadGamesCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
                         <TextBlock Text="Tu perfil y 'Detalles de juegos' deben estar en Público en Steam."
                                    FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" />
                     </StackPanel>
@@ -236,7 +240,11 @@
                         <TextBox Grid.Column="0"
                                  Style="{StaticResource DarkTextBoxStyle}"
                                  Text="{Binding GameSearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                                 Tag="Filtrar o buscar en Steam..." />
+                                 Tag="Filtrar o buscar en Steam...">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Command="{Binding SearchStoreGamesCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
                         <Button Grid.Column="2"
                                 Content="Buscar"
                                 ToolTip="Buscar cualquier juego en Steam Store por nombre o AppID"
@@ -291,19 +299,28 @@
                 </Grid>
             </Border>
 
-            <!-- CENTER COLUMN: Separated Achievements -->
+            <!-- CENTER COLUMN: Onboarding or Separated Achievements -->
             <Border Grid.Column="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
+                    <!-- Onboarding Empty State -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420"
+                                Visibility="{Binding HasSelectedGame, Converter={StaticResource InvBoolToVis}}">
+                        <Image Source="Assets/app_icon.png" Width="64" Height="64" Margin="0,0,0,14" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="Empieza a cazar tus logros" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                        <TextBlock Text="1. Conecta tu perfil de Steam arriba (sin API Key si tu perfil es público).&#x0a;2. Elige un juego de tu biblioteca o búscalo en la tienda.&#x0a;3. Revisa tus logros faltantes y abre sus guías paso a paso."
+                                   Foreground="{StaticResource TextSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" LineHeight="22" />
+                    </StackPanel>
 
-                    <!-- Game Summary Card -->
-                    <Border Grid.Row="0" Background="{StaticResource CardBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,10"
-                            Visibility="{Binding HasSelectedGame, Converter={StaticResource BoolToVis}}">
+                    <Grid Visibility="{Binding HasSelectedGame, Converter={StaticResource BoolToVis}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Game Summary Card -->
+                        <Border Grid.Row="0" Background="{StaticResource CardBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="130" />
@@ -323,7 +340,11 @@
                                                 Style="{StaticResource PrimaryButtonStyle}"
                                                 Padding="10,4" FontSize="11" Margin="0,0,6,0"
                                                 Command="{Binding LaunchGameCommand}" />
-                                        <Button Content="Cargar todas las guías"
+                                        <Button Content="Tienda ↗"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="8,4" FontSize="11" Margin="0,0,6,0"
+                                                Command="{Binding OpenStorePageCommand}" />
+                                        <Button Content="Cargar guías"
                                                 Style="{StaticResource SecondaryButtonStyle}"
                                                 Padding="10,4" FontSize="11" Margin="0,0,6,0"
                                                 Visibility="{Binding IsBatchFetchingGuides, Converter={StaticResource InvBoolToVis}}"
@@ -411,16 +432,20 @@
                         </RadioButton>
                     </Grid>
 
-                    <!-- Filter, Sort & Friend Compare Bar -->
+                    <!-- Filter, Sort & Collapsible Friend Compare Bar -->
                     <StackPanel Grid.Row="2" Margin="0,0,0,10">
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition Width="175" />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition Width="115" />
-                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="165" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="6" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
@@ -442,9 +467,23 @@
                             <CheckBox Grid.Column="6"
                                       Content="Ocultos"
                                       IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
+
+                            <Button Grid.Column="8"
+                                    Content="✕"
+                                    ToolTip="Limpiar filtros activos"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="8,4" FontSize="11"
+                                    Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding ClearAchievementFiltersCommand}" />
+
+                            <ToggleButton Grid.Column="10"
+                                          Content="👥 Amigo"
+                                          IsChecked="{Binding IsFriendCompareExpanded, Mode=TwoWay}"
+                                          ToolTip="Comparar logros con un amigo de Steam"
+                                          Padding="8,4" FontSize="11" />
                         </Grid>
 
-                        <Grid Visibility="{Binding HasSelectedGame, Converter={StaticResource BoolToVis}}">
+                        <Grid Visibility="{Binding IsFriendCompareExpanded, Converter={StaticResource BoolToVis}}" Margin="0,0,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="6" />
@@ -456,9 +495,13 @@
                                      Style="{StaticResource DarkTextBoxStyle}"
                                      Padding="8,4" FontSize="12"
                                      Text="{Binding FriendProfileInput, UpdateSourceTrigger=PropertyChanged}"
-                                     Tag="Comparar con amigo (SteamID, Vanity o URL)..." />
+                                     Tag="Comparar con amigo (SteamID, Vanity o URL)...">
+                                <TextBox.InputBindings>
+                                    <KeyBinding Key="Return" Command="{Binding CompareWithFriendCommand}" />
+                                </TextBox.InputBindings>
+                            </TextBox>
                             <Button Grid.Column="2"
-                                    Content="👥 Comparar"
+                                    Content="Comparar"
                                     Style="{StaticResource SecondaryButtonStyle}"
                                     Padding="10,4" FontSize="11"
                                     Command="{Binding CompareWithFriendCommand}" />
@@ -471,7 +514,7 @@
                         </Grid>
                         <TextBlock Text="{Binding FriendComparisonSummary}"
                                    Visibility="{Binding HasFriendComparison, Converter={StaticResource BoolToVis}}"
-                                   FontSize="11" Foreground="{StaticResource AccentBrush}" Margin="0,4,0,0" />
+                                   FontSize="11" Foreground="{StaticResource AccentBrush}" Margin="0,2,0,0" />
                     </StackPanel>
 
                     <!-- Achievements List -->
@@ -546,6 +589,7 @@
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Grid>
+                    </Grid>
                 </Grid>
             </Border>
 
@@ -584,24 +628,24 @@
                                 <TextBlock Text="{Binding SelectedAchievement.EffectiveDescription}" TextWrapping="Wrap" Foreground="{StaticResource TextPrimaryBrush}" />
                             </Border>
 
-                            <!-- Pin & Tag Actions -->
+                            <!-- Pin & Tag Actions (with active visual state) -->
                             <WrapPanel Margin="0,0,0,12">
-                                <Button Content="📌 Fijar"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
-                                        Command="{Binding TogglePinAchievementCommand}" />
-                                <Button Content="Perdible"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
-                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="Perdible" />
-                                <Button Content="Multijugador"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="8,4" FontSize="11" Margin="0,0,6,4"
-                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="Multijugador" />
-                                <Button Content="DLC"
-                                        Style="{StaticResource SecondaryButtonStyle}"
-                                        Padding="8,4" FontSize="11" Margin="0,0,0,4"
-                                        Command="{Binding SetAchievementTagCommand}" CommandParameter="DLC" />
+                                <ToggleButton Content="📌 Fijar"
+                                              IsChecked="{Binding SelectedAchievement.IsPinned, Mode=OneWay}"
+                                              Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                              Command="{Binding TogglePinAchievementCommand}" />
+                                <ToggleButton Content="Perdible"
+                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Perdible, Mode=OneWay}"
+                                              Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="Perdible" />
+                                <ToggleButton Content="Multijugador"
+                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Multijugador, Mode=OneWay}"
+                                              Padding="8,4" FontSize="11" Margin="0,0,6,4"
+                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="Multijugador" />
+                                <ToggleButton Content="DLC"
+                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=DLC, Mode=OneWay}"
+                                              Padding="8,4" FontSize="11" Margin="0,0,0,4"
+                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="DLC" />
                             </WrapPanel>
 
                             <!-- Mini-Guide Header -->
@@ -727,9 +771,17 @@
             </Border>
         </Grid>
 
-        <!-- Row 4: Status Bar -->
+        <!-- Row 4: Status Bar + Floating Toast -->
         <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,6">
-            <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+            <DockPanel>
+                <Border DockPanel.Dock="Right"
+                        Visibility="{Binding HasToast, Converter={StaticResource BoolToVis}}"
+                        Background="#1E3323" BorderBrush="{StaticResource SuccessBrush}" BorderThickness="1"
+                        CornerRadius="4" Padding="10,2">
+                    <TextBlock Text="{Binding ToastMessage}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}" />
+                </Border>
+                <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+            </DockPanel>
         </Border>
     </Grid>
 </Window>

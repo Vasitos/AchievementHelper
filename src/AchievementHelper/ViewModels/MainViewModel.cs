@@ -29,6 +29,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly AchievementGuideService _guideService;
     private readonly UpdateCheckerService _updateChecker;
     private readonly DispatcherTimer _autoRefreshTimer;
+    private readonly DispatcherTimer _toastTimer;
 
     private List<SteamGame> _userLibraryGames = new();
     private HashSet<int> _installedAppIds = new();
@@ -70,6 +71,8 @@ public sealed class MainViewModel : ObservableObject
     private string _selectedTagFilter = "Todas";
     private string _friendProfileInput = string.Empty;
     private string _friendComparisonSummary = string.Empty;
+    private bool _isFriendCompareExpanded;
+    private string _toastMessage = string.Empty;
     private AppUpdateInfo? _availableUpdate;
 
     public MainViewModel()
@@ -88,6 +91,12 @@ public sealed class MainViewModel : ObservableObject
         {
             if (IsAutoRefreshEnabled && SelectedGame is not null && !IsBusyAchievements)
                 await LoadAchievementsForSelectedGameAsync(SelectedGame, preserveSelection: true);
+        };
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ToastMessage = string.Empty;
         };
 
         SortOptions = new[]
@@ -112,6 +121,13 @@ public sealed class MainViewModel : ObservableObject
         ToggleAlwaysOnTopCommand = new RelayCommand(_ => IsAlwaysOnTop = !IsAlwaysOnTop);
         ToggleCompactModeCommand = new RelayCommand(_ => IsCompactMode = !IsCompactMode);
         ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
+        ToggleFriendCompareCommand = new RelayCommand(_ => IsFriendCompareExpanded = !IsFriendCompareExpanded);
+        ClearAchievementFiltersCommand = new RelayCommand(_ => ClearAchievementFilters());
+        OpenStorePageCommand = new RelayCommand(_ =>
+        {
+            if (SelectedGame is not null)
+                OpenExternalUrl($"https://store.steampowered.com/app/{SelectedGame.AppId}");
+        });
         ConnectAndLoadGamesCommand = new AsyncRelayCommand(ConnectAndLoadGamesAsync);
         SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
         SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
@@ -148,6 +164,9 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleAlwaysOnTopCommand { get; }
     public RelayCommand ToggleCompactModeCommand { get; }
     public RelayCommand ToggleAutoRefreshCommand { get; }
+    public RelayCommand ToggleFriendCompareCommand { get; }
+    public RelayCommand ClearAchievementFiltersCommand { get; }
+    public RelayCommand OpenStorePageCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
     public AsyncRelayCommand SaveAiSettingsCommand { get; }
     public AsyncRelayCommand SearchStoreGamesCommand { get; }
@@ -271,8 +290,37 @@ public sealed class MainViewModel : ObservableObject
     public bool IsCompactMode
     {
         get => _isCompactMode;
-        set => SetProperty(ref _isCompactMode, value);
+        set
+        {
+            if (SetProperty(ref _isCompactMode, value))
+                OnPropertyChanged(nameof(WindowMinWidth));
+        }
     }
+
+    public double WindowMinWidth => IsCompactMode ? 720 : 1020;
+
+    public bool IsFriendCompareExpanded
+    {
+        get => _isFriendCompareExpanded;
+        set => SetProperty(ref _isFriendCompareExpanded, value);
+    }
+
+    public string ToastMessage
+    {
+        get => _toastMessage;
+        set
+        {
+            if (SetProperty(ref _toastMessage, value))
+                OnPropertyChanged(nameof(HasToast));
+        }
+    }
+
+    public bool HasToast => !string.IsNullOrWhiteSpace(ToastMessage);
+
+    public bool HasActiveFilters =>
+        !string.IsNullOrWhiteSpace(AchievementFilterText) ||
+        OnlyHiddenFilter ||
+        !string.Equals(SelectedTagFilter, "Todas", StringComparison.OrdinalIgnoreCase);
 
     public bool IsAutoRefreshEnabled
     {
@@ -293,7 +341,10 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _selectedTagFilter, value))
+            {
+                OnPropertyChanged(nameof(HasActiveFilters));
                 ApplyAchievementFilterAndSort();
+            }
         }
     }
 
@@ -403,7 +454,10 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _achievementFilterText, value))
+            {
+                OnPropertyChanged(nameof(HasActiveFilters));
                 ApplyAchievementFilterAndSort();
+            }
         }
     }
 
@@ -413,7 +467,10 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _onlyHiddenFilter, value))
+            {
+                OnPropertyChanged(nameof(HasActiveFilters));
                 ApplyAchievementFilterAndSort();
+            }
         }
     }
 
@@ -1007,9 +1064,24 @@ public sealed class MainViewModel : ObservableObject
     private async Task SaveAiSettingsAsync()
     {
         await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+        ShowToast("Configuración de IA guardada");
         StatusMessage = AiProvider == AiGuideSummarizer.ProviderNone
             ? "IA desactivada (modo 100% sin IA)."
             : $"Configuración de IA guardada ({AiProvider}). Pulsa 'Actualizar' en un logro para regenerar su guía.";
+    }
+
+    private void ClearAchievementFilters()
+    {
+        AchievementFilterText = string.Empty;
+        OnlyHiddenFilter = false;
+        SelectedTagFilter = "Todas";
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastMessage = message;
+        _toastTimer.Stop();
+        _toastTimer.Start();
     }
 
     private AppSettings BuildCurrentSettings(SteamGame? gameOverride = null)
@@ -1063,6 +1135,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         Clipboard.SetText(text);
+        ShowToast("✓ Enlace copiado al portapapeles");
         StatusMessage = "Enlace copiado al portapapeles.";
     }
 }
