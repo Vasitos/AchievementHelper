@@ -1,4 +1,5 @@
 using System.Globalization;
+using AchievementHelper.Controls;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
 
@@ -323,6 +324,14 @@ RunTest("UpdateCheckerService detects newer GitHub release version", () =>
     var update = UpdateCheckerService.ParseLatestReleaseJson(json, "1.0.0");
     Assert(update is not null && update.LatestVersion == "v1.1.0", "Update detection failed");
     Assert(UpdateCheckerService.ParseLatestReleaseJson(json, "1.1.0") is null, "Same version should not trigger update");
+});
+
+RunTest("MarkdownRenderer tokenizes bold, italic, and code cleanly", () =>
+{
+    var tokens = MarkdownRenderer.TokenizeInline("Para obtener **You are Fired!** en *Librarian* usa `Esc`.");
+    Assert(tokens.Any(t => t.Kind == "bold" && t.Text == "You are Fired!"), "Bold token failed");
+    Assert(tokens.Any(t => t.Kind == "italic" && t.Text == "Librarian"), "Italic token failed");
+    Assert(tokens.Any(t => t.Kind == "code" && t.Text == "Esc"), "Code token failed");
 });
 
 Console.WriteLine();
