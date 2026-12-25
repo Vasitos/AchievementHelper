@@ -1,0 +1,16 @@
+namespace AchievementHelper.Models;
+
+/// <summary>
+/// Extracted mini-guide and source links explaining how to unlock a Steam achievement.
+/// </summary>
+public sealed class AchievementGuide
+{
+    public string AchievementApiName { get; init; } = string.Empty;
+    public string SummaryText { get; init; } = string.Empty;
+    public string? RevealedDescription { get; init; }
+    public List<GuideSourceLink> Sources { get; init; } = new();
+    public List<GuideSourceLink> FallbackSearchLinks { get; init; } = new();
+    public DateTimeOffset FetchedAt { get; init; } = DateTimeOffset.Now;
+    public bool HasExtractedContent { get; init; }
+    public bool IsAiEnhanced { get; init; }
+}

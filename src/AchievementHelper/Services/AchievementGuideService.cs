@@ -1,0 +1,336 @@
+using System.Collections.Concurrent;
+using System.Net.Http;
+using System.Text;
+using AchievementHelper.Models;
+
+namespace AchievementHelper.Services;
+
+/// <summary>
+/// Free, no-AI-key guide aggregator that pulls achievement walkthroughs from Steam Community Guides
+/// and public web/wiki search snippets, always preserving clickable source URLs.
+/// </summary>
+public sealed class AchievementGuideService
+{
+    private readonly SteamService _steamService;
+    private readonly SettingsService _settingsService;
+    private readonly AiGuideSummarizer _aiSummarizer;
+    private readonly ConcurrentDictionary<int, List<ParsedGuideDetail>> _masterGuidesByApp = new();
+    private readonly ConcurrentDictionary<string, ParsedGuideDetail> _parsedGuideCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<int, SemaphoreSlim> _appGuideLocks = new();
+    private Dictionary<string, AchievementGuide>? _persistedCache;
+
+    public AchievementGuideService(SteamService steamService, SettingsService settingsService)
+    {
+        _steamService = steamService;
+        _settingsService = settingsService;
+        _aiSummarizer = new AiGuideSummarizer(steamService.Http);
+    }
+
+    public async Task<AchievementGuide> GetGuideForAchievementAsync(
+        SteamGame game,
+        AchievementItem achievement,
+        bool forceRefresh = false,
+        AppSettings? aiSettings = null,
+        CancellationToken ct = default)
+    {
+        _persistedCache ??= await _settingsService.LoadGuidesCacheAsync(ct).ConfigureAwait(false);
+
+        var cacheKey = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
+        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached))
+            return cached;
+
+        var candidateNames = BuildCandidateNames(achievement);
+        var excerpts = new List<ExtractedGuideExcerpt>();
+
+        // 1. Search comprehensive game-level 100% achievement guides (cached per AppId)
+        var masterGuides = await GetOrLoadMasterGuidesAsync(game.AppId, ct).ConfigureAwait(false);
+        foreach (var guide in masterGuides)
+        {
+            excerpts.AddRange(SteamGuideHtmlParser.FindAchievementExcerptsInGuide(guide, candidateNames));
+        }
+
+        // 2. Specific Steam Community Guides search for this achievement name
+        if (excerpts.Count < 2)
+        {
+            var searchTerms = new List<string> { achievement.DisplayName };
+            if (achievement.HasDifferentEnglishName)
+                searchTerms.Add(achievement.DisplayNameEnglish);
+
+            foreach (var term in searchTerms.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (excerpts.Count >= 3)
+                    break;
+
+                var specificResults = await SearchSteamGuidesAsync(game.AppId, term, ct).ConfigureAwait(false);
+                foreach (var hit in specificResults.Take(2))
+                {
+                    var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
+                    if (detail is null) continue;
+                    excerpts.AddRange(SteamGuideHtmlParser.FindAchievementExcerptsInGuide(detail, candidateNames));
+                }
+            }
+        }
+
+        // Deduplicate excerpts by source URL + text prefix
+        var topExcerpts = excerpts
+            .OrderByDescending(e => e.MatchScore)
+            .ThenByDescending(e => e.ExcerptText.Length)
+            .DistinctBy(e => e.SourceUrl)
+            .Take(2)
+            .ToList();
+
+        // 3. Web/Wiki fallback snippets (TrueSteamAchievements, Fandom, Reddit, etc.)
+        var webSnippets = new List<WebSearchResultItem>();
+        if (topExcerpts.Count < 2)
+        {
+            var primaryName = achievement.HasDifferentEnglishName
+                ? achievement.DisplayNameEnglish
+                : achievement.DisplayName;
+            var query = $"\"{game.Name}\" \"{primaryName}\" achievement guide OR logro";
+            webSnippets = await SearchDuckDuckGoAsync(query, ct).ConfigureAwait(false);
+        }
+
+        var sources = new List<GuideSourceLink>();
+        var summaryBuilder = new StringBuilder();
+
+        if (topExcerpts.Count > 0)
+        {
+            foreach (var ex in topExcerpts)
+            {
+                summaryBuilder.AppendLine($"📘 Guía de Steam: «{ex.GuideTitle}» — {ex.SectionTitle}");
+                summaryBuilder.AppendLine(ex.ExcerptText);
+                summaryBuilder.AppendLine();
+
+                sources.Add(new GuideSourceLink
+                {
+                    Title = $"{ex.GuideTitle} ({ex.SectionTitle})",
+                    Url = ex.SourceUrl,
+                    SourceName = "Guía de Steam Community",
+                    IsDirectReference = true
+                });
+            }
+        }
+
+        if (webSnippets.Count > 0)
+        {
+            foreach (var web in webSnippets.Take(3))
+            {
+                if (!string.IsNullOrWhiteSpace(web.Snippet))
+                {
+                    summaryBuilder.AppendLine($"🌐 {web.Title} ({web.Domain})");
+                    summaryBuilder.AppendLine(web.Snippet);
+                    summaryBuilder.AppendLine();
+                }
+
+                sources.Add(new GuideSourceLink
+                {
+                    Title = web.Title,
+                    Url = web.Url,
+                    SourceName = string.IsNullOrWhiteSpace(web.Domain) ? "Búsqueda Web / Wiki" : web.Domain,
+                    IsDirectReference = true
+                });
+            }
+        }
+
+        bool hasExtracted = topExcerpts.Count > 0 || webSnippets.Any(w => !string.IsNullOrWhiteSpace(w.Snippet));
+        if (!hasExtracted)
+        {
+            summaryBuilder.AppendLine(
+                "No se pudo extraer un fragmento directo automático para este logro (puede ser un logro muy nuevo o estar en una guía con formato de imagen).");
+            summaryBuilder.AppendLine(
+                "Usa los enlaces directos de abajo para abrir las guías de Steam, wikis o videoguías en tu navegador.");
+        }
+
+        var fallbackLinks = BuildFallbackLinks(game, achievement);
+        var finalSummary = summaryBuilder.ToString().Trim();
+        bool isAiEnhanced = false;
+
+        if (aiSettings is not null &&
+            !string.Equals(aiSettings.AiProvider, AiGuideSummarizer.ProviderNone, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var aiSummary = await _aiSummarizer.TrySummarizeGuideAsync(
+                    aiSettings, game, achievement, hasExtracted ? finalSummary : string.Empty, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(aiSummary))
+                {
+                    finalSummary = aiSummary;
+                    isAiEnhanced = true;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Keep non-AI extracted summary on transient AI errors
+            }
+        }
+
+        var result = new AchievementGuide
+        {
+            AchievementApiName = achievement.ApiName,
+            SummaryText = finalSummary,
+            Sources = sources,
+            FallbackSearchLinks = fallbackLinks,
+            FetchedAt = DateTimeOffset.Now,
+            HasExtractedContent = hasExtracted || isAiEnhanced,
+            IsAiEnhanced = isAiEnhanced
+        };
+
+        if (result.HasExtractedContent)
+        {
+            _persistedCache[cacheKey] = result;
+            await _settingsService.SaveGuideToCacheAsync(game.AppId, result, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private async Task<List<ParsedGuideDetail>> GetOrLoadMasterGuidesAsync(int appId, CancellationToken ct)
+    {
+        if (_masterGuidesByApp.TryGetValue(appId, out var existing))
+            return existing;
+
+        var appLock = _appGuideLocks.GetOrAdd(appId, _ => new SemaphoreSlim(1, 1));
+        await appLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_masterGuidesByApp.TryGetValue(appId, out existing))
+                return existing;
+
+            var urls = new[]
+            {
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText=logros&browsesort=toprated",
+                $"https://steamcommunity.com/app/{appId}/guides/?browsesort=toprated&requiredtags%5B%5D=Achievements"
+            };
+
+            var guideHits = new List<SteamGuideSearchResult>();
+            foreach (var url in urls)
+            {
+                try
+                {
+                    var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
+                    guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html));
+                }
+                catch
+                {
+                    // Best-effort
+                }
+            }
+
+            var topGuides = new List<ParsedGuideDetail>();
+            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).Take(3))
+            {
+                var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
+                if (detail is not null && detail.Sections.Count > 0)
+                    topGuides.Add(detail);
+            }
+
+            _masterGuidesByApp[appId] = topGuides;
+            return topGuides;
+        }
+        finally
+        {
+            appLock.Release();
+        }
+    }
+
+    private async Task<List<SteamGuideSearchResult>> SearchSteamGuidesAsync(int appId, string query, CancellationToken ct)
+    {
+        try
+        {
+            var url = $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(query)}&browsesort=toprated";
+            var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
+            return SteamGuideHtmlParser.ParseGuideSearchResults(html);
+        }
+        catch
+        {
+            return new List<SteamGuideSearchResult>();
+        }
+    }
+
+    private async Task<ParsedGuideDetail?> FetchAndParseGuideAsync(string guideUrl, CancellationToken ct)
+    {
+        if (_parsedGuideCache.TryGetValue(guideUrl, out var cached))
+            return cached;
+
+        try
+        {
+            var html = await _steamService.Http.GetStringAsync(guideUrl, ct).ConfigureAwait(false);
+            var parsed = SteamGuideHtmlParser.ParseGuideDetailSections(html, guideUrl);
+            _parsedGuideCache[guideUrl] = parsed;
+            return parsed;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<List<WebSearchResultItem>> SearchDuckDuckGoAsync(string query, CancellationToken ct)
+    {
+        try
+        {
+            var url = $"https://html.duckduckgo.com/html/?q={Uri.EscapeDataString(query)}";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.AcceptLanguage.ParseAdd("es-ES,es;q=0.9,en;q=0.8");
+            using var resp = await _steamService.Http.SendAsync(req, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return new List<WebSearchResultItem>();
+
+            var html = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            return WebSearchHtmlParser.ParseDuckDuckGoHtmlResults(html);
+        }
+        catch
+        {
+            return new List<WebSearchResultItem>();
+        }
+    }
+
+    private static List<string> BuildCandidateNames(AchievementItem achievement)
+    {
+        var list = new List<string>();
+        if (!string.IsNullOrWhiteSpace(achievement.DisplayName))
+            list.Add(achievement.DisplayName.Trim());
+        if (!string.IsNullOrWhiteSpace(achievement.DisplayNameEnglish))
+            list.Add(achievement.DisplayNameEnglish.Trim());
+        if (!string.IsNullOrWhiteSpace(achievement.ApiName) && !achievement.ApiName.StartsWith("ACH_", StringComparison.OrdinalIgnoreCase))
+            list.Add(achievement.ApiName.Trim());
+
+        return list.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<GuideSourceLink> BuildFallbackLinks(SteamGame game, AchievementItem achievement)
+    {
+        var searchName = achievement.HasDifferentEnglishName
+            ? achievement.DisplayNameEnglish
+            : achievement.DisplayName;
+
+        return new List<GuideSourceLink>
+        {
+            new()
+            {
+                Title = "Buscar en Guías de Steam Community",
+                Url = $"https://steamcommunity.com/app/{game.AppId}/guides/?searchText={Uri.EscapeDataString(achievement.DisplayName)}",
+                SourceName = "Steam Guides",
+                IsDirectReference = false
+            },
+            new()
+            {
+                Title = "Buscar guía en TrueSteamAchievements / Web",
+                Url = $"https://duckduckgo.com/?q={Uri.EscapeDataString($"\"{game.Name}\" \"{searchName}\" achievement guide")}",
+                SourceName = "Búsqueda Web",
+                IsDirectReference = false
+            },
+            new()
+            {
+                Title = "Buscar videoguía en YouTube",
+                Url = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString($"{game.Name} {searchName} achievement guide")}",
+                SourceName = "YouTube",
+                IsDirectReference = false
+            }
+        };
+    }
+}

@@ -1,0 +1,798 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows;
+using AchievementHelper.Models;
+using AchievementHelper.Services;
+using Microsoft.Win32;
+
+namespace AchievementHelper.ViewModels;
+
+public enum AchievementFilterTab
+{
+    Missing,
+    Unlocked,
+    All
+}
+
+/// <summary>
+/// Main ViewModel coordinating Steam profile connection, game selection, achievement separation,
+/// and free mini-guide extraction with source links.
+/// </summary>
+public sealed class MainViewModel : ObservableObject
+{
+    private readonly SettingsService _settingsService;
+    private readonly SteamService _steamService;
+    private readonly AchievementGuideService _guideService;
+
+    private List<SteamGame> _userLibraryGames = new();
+    private List<AchievementItem> _allAchievements = new();
+    private CancellationTokenSource? _achievementsCts;
+    private CancellationTokenSource? _guideCts;
+    private CancellationTokenSource? _batchGuidesCts;
+
+    private string _steamProfileInput = string.Empty;
+    private string _steamApiKey = string.Empty;
+    private string _resolvedSteamId64 = string.Empty;
+    private bool _isSettingsExpanded = true;
+
+    private string _aiProvider = AiGuideSummarizer.ProviderNone;
+    private string _geminiApiKey = string.Empty;
+    private string _geminiModel = "gemini-3.1-flash-lite";
+    private string _ollamaEndpoint = "http://localhost:11434";
+    private string _ollamaModel = "llama3.2";
+
+    private string _gameSearchQuery = string.Empty;
+    private SteamGame? _selectedGame;
+    private bool _isBusyGames;
+    private bool _isBusyAchievements;
+    private bool _isBatchFetchingGuides;
+
+    private AchievementFilterTab _selectedTab = AchievementFilterTab.Missing;
+    private string _achievementFilterText = string.Empty;
+    private bool _onlyHiddenFilter;
+    private string _selectedSortOption = "Más fáciles primero (% global alto)";
+    private AchievementItem? _selectedAchievement;
+
+    private string _statusMessage = "Configura tu perfil de Steam para comenzar.";
+    private string? _errorMessage;
+    private bool _isShowingStoreResults;
+
+    public MainViewModel()
+        : this(new SettingsService(), new SteamService())
+    {
+    }
+
+    public MainViewModel(SettingsService settingsService, SteamService steamService)
+    {
+        _settingsService = settingsService;
+        _steamService = steamService;
+        _guideService = new AchievementGuideService(_steamService, _settingsService);
+
+        SortOptions = new[]
+        {
+            "Más fáciles primero (% global alto)",
+            "Más difíciles / raros primero (% global bajo)",
+            "Alfabético (A - Z)",
+            "Fecha de desbloqueo (recientes)"
+        };
+
+        AiProviderOptions = new[]
+        {
+            AiGuideSummarizer.ProviderNone,
+            AiGuideSummarizer.ProviderGemini,
+            AiGuideSummarizer.ProviderOllama
+        };
+
+        ToggleSettingsCommand = new RelayCommand(_ => IsSettingsExpanded = !IsSettingsExpanded);
+        ConnectAndLoadGamesCommand = new AsyncRelayCommand(ConnectAndLoadGamesAsync);
+        SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
+        SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
+        ShowLibraryGamesCommand = new RelayCommand(_ => ShowLibraryGames());
+        SelectTabCommand = new RelayCommand(param =>
+        {
+            if (param is AchievementFilterTab tab)
+                SelectedTab = tab;
+            else if (param is string s && Enum.TryParse<AchievementFilterTab>(s, out var parsed))
+                SelectedTab = parsed;
+        });
+        RefreshSelectedGuideCommand = new AsyncRelayCommand(RefreshSelectedGuideAsync, () => SelectedGame is not null && SelectedAchievement is not null);
+        FetchAllMissingGuidesCommand = new AsyncRelayCommand(FetchAllMissingGuidesAsync, () => MissingCount > 0 && SelectedGame is not null && !IsBatchFetchingGuides);
+        CancelBatchGuidesCommand = new RelayCommand(_ => _batchGuidesCts?.Cancel(), _ => IsBatchFetchingGuides);
+        ExportMissingGuidesCommand = new AsyncRelayCommand(ExportMissingGuidesAsync, () => MissingCount > 0 && SelectedGame is not null);
+        OpenUrlCommand = new RelayCommand(param => OpenExternalUrl(param as string));
+        CopyUrlCommand = new RelayCommand(param => CopyTextToClipboard(param as string));
+    }
+
+    public ObservableCollection<SteamGame> DisplayedGames { get; } = new();
+    public ObservableCollection<AchievementItem> DisplayedAchievements { get; } = new();
+    public IReadOnlyList<string> SortOptions { get; }
+    public IReadOnlyList<string> AiProviderOptions { get; }
+
+    public RelayCommand ToggleSettingsCommand { get; }
+    public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
+    public AsyncRelayCommand SaveAiSettingsCommand { get; }
+    public AsyncRelayCommand SearchStoreGamesCommand { get; }
+    public RelayCommand ShowLibraryGamesCommand { get; }
+    public RelayCommand SelectTabCommand { get; }
+    public AsyncRelayCommand RefreshSelectedGuideCommand { get; }
+    public AsyncRelayCommand FetchAllMissingGuidesCommand { get; }
+    public RelayCommand CancelBatchGuidesCommand { get; }
+    public AsyncRelayCommand ExportMissingGuidesCommand { get; }
+    public RelayCommand OpenUrlCommand { get; }
+    public RelayCommand CopyUrlCommand { get; }
+
+    public string SteamProfileInput
+    {
+        get => _steamProfileInput;
+        set => SetProperty(ref _steamProfileInput, value);
+    }
+
+    public string SteamApiKey
+    {
+        get => _steamApiKey;
+        set => SetProperty(ref _steamApiKey, value);
+    }
+
+    public string ResolvedSteamId64
+    {
+        get => _resolvedSteamId64;
+        set
+        {
+            if (SetProperty(ref _resolvedSteamId64, value))
+                OnPropertyChanged(nameof(HasConnectedProfile));
+        }
+    }
+
+    public bool HasConnectedProfile => !string.IsNullOrWhiteSpace(ResolvedSteamId64);
+
+    public bool IsSettingsExpanded
+    {
+        get => _isSettingsExpanded;
+        set => SetProperty(ref _isSettingsExpanded, value);
+    }
+
+    public string AiProvider
+    {
+        get => _aiProvider;
+        set
+        {
+            if (SetProperty(ref _aiProvider, value))
+            {
+                OnPropertyChanged(nameof(IsGeminiSelected));
+                OnPropertyChanged(nameof(IsOllamaSelected));
+            }
+        }
+    }
+
+    public bool IsGeminiSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderGemini, StringComparison.OrdinalIgnoreCase);
+    public bool IsOllamaSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOllama, StringComparison.OrdinalIgnoreCase);
+
+    public string GeminiApiKey
+    {
+        get => _geminiApiKey;
+        set => SetProperty(ref _geminiApiKey, value);
+    }
+
+    public string GeminiModel
+    {
+        get => _geminiModel;
+        set => SetProperty(ref _geminiModel, value);
+    }
+
+    public string OllamaEndpoint
+    {
+        get => _ollamaEndpoint;
+        set => SetProperty(ref _ollamaEndpoint, value);
+    }
+
+    public string OllamaModel
+    {
+        get => _ollamaModel;
+        set => SetProperty(ref _ollamaModel, value);
+    }
+
+    public string GameSearchQuery
+    {
+        get => _gameSearchQuery;
+        set
+        {
+            if (SetProperty(ref _gameSearchQuery, value) && !_isShowingStoreResults)
+                ApplyGameFilter();
+        }
+    }
+
+    public bool IsShowingStoreResults
+    {
+        get => _isShowingStoreResults;
+        set => SetProperty(ref _isShowingStoreResults, value);
+    }
+
+    public SteamGame? SelectedGame
+    {
+        get => _selectedGame;
+        set
+        {
+            if (SetProperty(ref _selectedGame, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedGame));
+                RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
+                FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
+                ExportMissingGuidesCommand.RaiseCanExecuteChanged();
+                if (value is not null)
+                    _ = LoadAchievementsForSelectedGameAsync(value);
+            }
+        }
+    }
+
+    public bool HasSelectedGame => SelectedGame is not null;
+
+    public bool IsBusyGames
+    {
+        get => _isBusyGames;
+        set => SetProperty(ref _isBusyGames, value);
+    }
+
+    public bool IsBusyAchievements
+    {
+        get => _isBusyAchievements;
+        set => SetProperty(ref _isBusyAchievements, value);
+    }
+
+    public bool IsBatchFetchingGuides
+    {
+        get => _isBatchFetchingGuides;
+        set
+        {
+            if (SetProperty(ref _isBatchFetchingGuides, value))
+            {
+                FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
+                CancelBatchGuidesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public AchievementFilterTab SelectedTab
+    {
+        get => _selectedTab;
+        set
+        {
+            if (SetProperty(ref _selectedTab, value))
+            {
+                OnPropertyChanged(nameof(IsMissingTabSelected));
+                OnPropertyChanged(nameof(IsUnlockedTabSelected));
+                OnPropertyChanged(nameof(IsAllTabSelected));
+                ApplyAchievementFilterAndSort();
+            }
+        }
+    }
+
+    public bool IsMissingTabSelected => SelectedTab == AchievementFilterTab.Missing;
+    public bool IsUnlockedTabSelected => SelectedTab == AchievementFilterTab.Unlocked;
+    public bool IsAllTabSelected => SelectedTab == AchievementFilterTab.All;
+
+    public string AchievementFilterText
+    {
+        get => _achievementFilterText;
+        set
+        {
+            if (SetProperty(ref _achievementFilterText, value))
+                ApplyAchievementFilterAndSort();
+        }
+    }
+
+    public bool OnlyHiddenFilter
+    {
+        get => _onlyHiddenFilter;
+        set
+        {
+            if (SetProperty(ref _onlyHiddenFilter, value))
+                ApplyAchievementFilterAndSort();
+        }
+    }
+
+    public string SelectedSortOption
+    {
+        get => _selectedSortOption;
+        set
+        {
+            if (SetProperty(ref _selectedSortOption, value))
+                ApplyAchievementFilterAndSort();
+        }
+    }
+
+    public AchievementItem? SelectedAchievement
+    {
+        get => _selectedAchievement;
+        set
+        {
+            if (SetProperty(ref _selectedAchievement, value))
+            {
+                OnPropertyChanged(nameof(HasSelectedAchievement));
+                RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
+                if (value is not null && SelectedGame is not null && !value.HasGuide && !value.IsLoadingGuide)
+                    _ = LoadGuideForAchievementAsync(SelectedGame, value, forceRefresh: false);
+            }
+        }
+    }
+
+    public bool HasSelectedAchievement => SelectedAchievement is not null;
+
+    public int TotalCount => _allAchievements.Count;
+    public int UnlockedCount => _allAchievements.Count(a => a.IsUnlocked);
+    public int MissingCount => _allAchievements.Count(a => !a.IsUnlocked);
+    public double CompletionPercent => TotalCount == 0 ? 0.0 : (UnlockedCount * 100.0 / TotalCount);
+
+    public string MissingTabHeader => $"Faltantes ({MissingCount})";
+    public string UnlockedTabHeader => $"Desbloqueados ({UnlockedCount})";
+    public string AllTabHeader => $"Todos ({TotalCount})";
+
+    public string ProgressSummaryText => TotalCount == 0
+        ? "Selecciona un juego para ver tus logros."
+        : $"{UnlockedCount} / {TotalCount} logros desbloqueados ({CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture)}%) • Te faltan {MissingCount}";
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        set => SetProperty(ref _statusMessage, value);
+    }
+
+    public string? ErrorMessage
+    {
+        get => _errorMessage;
+        set
+        {
+            if (SetProperty(ref _errorMessage, value))
+                OnPropertyChanged(nameof(HasError));
+        }
+    }
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    public async Task InitializeAsync()
+    {
+        var settings = await _settingsService.LoadSettingsAsync();
+        SteamProfileInput = settings.SteamProfileInput;
+        SteamApiKey = settings.SteamApiKey;
+        AiProvider = string.IsNullOrWhiteSpace(settings.AiProvider) ? AiGuideSummarizer.ProviderNone : settings.AiProvider;
+        GeminiApiKey = settings.GeminiApiKey;
+        GeminiModel = string.IsNullOrWhiteSpace(settings.GeminiModel) ? "gemini-3.1-flash-lite" : settings.GeminiModel;
+        OllamaEndpoint = string.IsNullOrWhiteSpace(settings.OllamaEndpoint) ? "http://localhost:11434" : settings.OllamaEndpoint;
+        OllamaModel = string.IsNullOrWhiteSpace(settings.OllamaModel) ? "llama3.2" : settings.OllamaModel;
+
+        if (!string.IsNullOrWhiteSpace(SteamProfileInput))
+        {
+            IsSettingsExpanded = false;
+            await ConnectAndLoadGamesAsync();
+
+            if (settings.LastSelectedAppId is int lastAppId)
+            {
+                var match = DisplayedGames.FirstOrDefault(g => g.AppId == lastAppId);
+                if (match is not null)
+                    SelectedGame = match;
+            }
+        }
+    }
+
+    private async Task ConnectAndLoadGamesAsync()
+    {
+        ErrorMessage = null;
+        if (string.IsNullOrWhiteSpace(SteamProfileInput))
+        {
+            ErrorMessage = "Introduce tu SteamID64, enlace de perfil o nombre de usuario de Steam.";
+            return;
+        }
+
+        IsBusyGames = true;
+        StatusMessage = "Conectando con Steam y cargando biblioteca...";
+        try
+        {
+            var steamId = await _steamService.ResolveSteamId64Async(SteamProfileInput, SteamApiKey);
+            ResolvedSteamId64 = steamId;
+
+            await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+
+            _userLibraryGames = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            _isShowingStoreResults = false;
+            OnPropertyChanged(nameof(IsShowingStoreResults));
+            ApplyGameFilter();
+
+            IsSettingsExpanded = false;
+            StatusMessage = _userLibraryGames.Count > 0
+                ? $"Conectado ({steamId}). {_userLibraryGames.Count} juegos encontrados en tu biblioteca."
+                : $"Conectado ({steamId}). Tu lista de juegos está vacía o en privado; usa el buscador de arriba para buscar cualquier juego por nombre o AppID.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+            StatusMessage = "No se pudo conectar con Steam.";
+        }
+        finally
+        {
+            IsBusyGames = false;
+        }
+    }
+
+    private async Task SearchStoreGamesAsync()
+    {
+        ErrorMessage = null;
+        if (string.IsNullOrWhiteSpace(GameSearchQuery))
+        {
+            ShowLibraryGames();
+            return;
+        }
+
+        IsBusyGames = true;
+        StatusMessage = $"Buscando '{GameSearchQuery}' en la tienda de Steam...";
+        try
+        {
+            var hits = await _steamService.SearchSteamStoreGamesAsync(GameSearchQuery);
+            IsShowingStoreResults = true;
+            DisplayedGames.Clear();
+            foreach (var g in hits)
+                DisplayedGames.Add(g);
+
+            StatusMessage = hits.Count > 0
+                ? $"Se encontraron {hits.Count} juegos en Steam para '{GameSearchQuery}'."
+                : $"No se encontraron juegos en Steam para '{GameSearchQuery}'.";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error al buscar en Steam Store: {ex.Message}";
+        }
+        finally
+        {
+            IsBusyGames = false;
+        }
+    }
+
+    private void ShowLibraryGames()
+    {
+        IsShowingStoreResults = false;
+        ApplyGameFilter();
+    }
+
+    private void ApplyGameFilter()
+    {
+        DisplayedGames.Clear();
+        var query = GameSearchQuery.Trim();
+        var filtered = string.IsNullOrEmpty(query)
+            ? _userLibraryGames
+            : _userLibraryGames.Where(g =>
+                g.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                g.AppId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal));
+
+        foreach (var g in filtered)
+            DisplayedGames.Add(g);
+    }
+
+    private async Task LoadAchievementsForSelectedGameAsync(SteamGame game)
+    {
+        if (string.IsNullOrWhiteSpace(ResolvedSteamId64))
+        {
+            ErrorMessage = "Primero conecta tu perfil de Steam para comprobar tus logros.";
+            return;
+        }
+
+        _achievementsCts?.Cancel();
+        _achievementsCts = new CancellationTokenSource();
+        var ct = _achievementsCts.Token;
+
+        ErrorMessage = null;
+        IsBusyAchievements = true;
+        StatusMessage = $"Descargando logros de {game.Name}...";
+        SelectedAchievement = null;
+
+        try
+        {
+            var items = await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, game.AppId, SteamApiKey, ct);
+            if (ct.IsCancellationRequested) return;
+
+            // Attach any locally cached guides right away
+            var cache = await _settingsService.LoadGuidesCacheAsync(ct);
+            foreach (var item in items)
+            {
+                var key = SettingsService.BuildCacheKey(game.AppId, item.ApiName);
+                if (cache.TryGetValue(key, out var guide))
+                    item.Guide = guide;
+            }
+
+            _allAchievements = items;
+            NotifyAchievementSummaryChanged();
+
+            await _settingsService.SaveSettingsAsync(BuildCurrentSettings(game), ct);
+
+            // Default to Missing tab if there are missing achievements
+            SelectedTab = MissingCount > 0 ? AchievementFilterTab.Missing : AchievementFilterTab.Unlocked;
+            ApplyAchievementFilterAndSort();
+
+            SelectedAchievement = DisplayedAchievements.FirstOrDefault();
+
+            StatusMessage = MissingCount > 0
+                ? $"{game.Name}: {UnlockedCount} completados, te faltan {MissingCount} logros."
+                : $"¡Felicidades! Tienes el 100% de los logros de {game.Name} ({UnlockedCount}/{TotalCount}).";
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore superseded load
+        }
+        catch (Exception ex)
+        {
+            _allAchievements = new List<AchievementItem>();
+            NotifyAchievementSummaryChanged();
+            ApplyAchievementFilterAndSort();
+            ErrorMessage = ex.Message;
+            StatusMessage = $"No se pudieron cargar los logros de {game.Name}.";
+        }
+        finally
+        {
+            IsBusyAchievements = false;
+        }
+    }
+
+    public void ApplyAchievementFilterAndSort()
+    {
+        IEnumerable<AchievementItem> query = _allAchievements;
+
+        query = SelectedTab switch
+        {
+            AchievementFilterTab.Missing => query.Where(a => !a.IsUnlocked),
+            AchievementFilterTab.Unlocked => query.Where(a => a.IsUnlocked),
+            _ => query
+        };
+
+        if (OnlyHiddenFilter)
+            query = query.Where(a => a.IsHidden);
+
+        if (!string.IsNullOrWhiteSpace(AchievementFilterText))
+        {
+            var term = AchievementFilterText.Trim();
+            query = query.Where(a =>
+                a.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                a.DisplayNameEnglish.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                a.Description.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        query = SelectedSortOption switch
+        {
+            "Más difíciles / raros primero (% global bajo)" => query
+                .OrderBy(a => a.GlobalUnlockPercent ?? double.MaxValue)
+                .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            "Alfabético (A - Z)" => query
+                .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            "Fecha de desbloqueo (recientes)" => query
+                .OrderByDescending(a => a.UnlockTime ?? DateTimeOffset.MinValue)
+                .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            _ => query
+                .OrderByDescending(a => a.GlobalUnlockPercent ?? -1.0)
+                .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+        };
+
+        var prevSelected = SelectedAchievement;
+        DisplayedAchievements.Clear();
+        foreach (var item in query)
+            DisplayedAchievements.Add(item);
+
+        if (prevSelected is not null && DisplayedAchievements.Contains(prevSelected))
+            SelectedAchievement = prevSelected;
+    }
+
+    private Task RefreshSelectedGuideAsync()
+    {
+        if (SelectedGame is null || SelectedAchievement is null)
+            return Task.CompletedTask;
+
+        return LoadGuideForAchievementAsync(SelectedGame, SelectedAchievement, forceRefresh: true);
+    }
+
+    private async Task LoadGuideForAchievementAsync(SteamGame game, AchievementItem achievement, bool forceRefresh)
+    {
+        _guideCts?.Cancel();
+        _guideCts = new CancellationTokenSource();
+        var ct = _guideCts.Token;
+
+        achievement.GuideError = null;
+        achievement.IsLoadingGuide = true;
+        try
+        {
+            var guide = await _guideService.GetGuideForAchievementAsync(game, achievement, forceRefresh, BuildCurrentSettings(), ct);
+            if (!ct.IsCancellationRequested)
+                achievement.Guide = guide;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by another selection
+        }
+        catch (Exception ex)
+        {
+            if (!ct.IsCancellationRequested)
+                achievement.GuideError = $"No se pudo cargar la guía: {ex.Message}";
+        }
+        finally
+        {
+            achievement.IsLoadingGuide = false;
+        }
+    }
+
+    private async Task FetchAllMissingGuidesAsync()
+    {
+        if (SelectedGame is null)
+            return;
+
+        var missing = _allAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
+        if (missing.Count == 0)
+        {
+            StatusMessage = "Todos los logros faltantes ya tienen su guía cargada.";
+            return;
+        }
+
+        _batchGuidesCts?.Cancel();
+        _batchGuidesCts = new CancellationTokenSource();
+        var ct = _batchGuidesCts.Token;
+
+        IsBatchFetchingGuides = true;
+        var game = SelectedGame;
+        int done = 0;
+
+        try
+        {
+            foreach (var ach in missing)
+            {
+                ct.ThrowIfCancellationRequested();
+                done++;
+                StatusMessage = $"Buscando guía {done} de {missing.Count}: {ach.DisplayName}...";
+
+                ach.IsLoadingGuide = true;
+                try
+                {
+                    ach.Guide = await _guideService.GetGuideForAchievementAsync(game, ach, forceRefresh: false, BuildCurrentSettings(), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    ach.GuideError = ex.Message;
+                }
+                finally
+                {
+                    ach.IsLoadingGuide = false;
+                }
+
+                await Task.Delay(450, ct);
+            }
+
+            StatusMessage = $"¡Listo! Se cargaron guías para {done} logros faltantes de {game.Name}.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = $"Búsqueda masiva detenida ({done} de {missing.Count} procesados).";
+        }
+        finally
+        {
+            IsBatchFetchingGuides = false;
+        }
+    }
+
+    private async Task ExportMissingGuidesAsync()
+    {
+        if (SelectedGame is null)
+            return;
+
+        var missing = _allAchievements.Where(a => !a.IsUnlocked).ToList();
+        if (missing.Count == 0)
+            return;
+
+        var safeName = string.Concat(SelectedGame.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var dlg = new SaveFileDialog
+        {
+            Title = "Exportar logros faltantes y guías",
+            Filter = "Markdown (*.md)|*.md|Texto (*.txt)|*.txt",
+            FileName = $"Logros_Faltantes_{safeName}.md"
+        };
+
+        if (dlg.ShowDialog() != true)
+            return;
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"# Logros faltantes — {SelectedGame.Name} (AppID {SelectedGame.AppId})");
+        sb.AppendLine();
+        sb.AppendLine($"Progreso: **{UnlockedCount} / {TotalCount}** ({CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture)}%) • Faltan **{MissingCount}**");
+        sb.AppendLine();
+
+        foreach (var ach in missing)
+        {
+            sb.AppendLine($"## ☐ {ach.DisplayName}");
+            if (ach.HasDifferentEnglishName)
+                sb.AppendLine($"*Nombre en inglés:* {ach.DisplayNameEnglish}");
+            sb.AppendLine($"- **Rareza global:** {ach.RarityLabel}");
+            sb.AppendLine($"- **Descripción:** {ach.EffectiveDescription}");
+
+            if (ach.Guide is not null)
+            {
+                sb.AppendLine();
+                sb.AppendLine("### Pequeña guía");
+                sb.AppendLine(ach.Guide.SummaryText);
+
+                if (ach.Guide.Sources.Count > 0)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine("**Fuentes:**");
+                    foreach (var src in ach.Guide.Sources)
+                        sb.AppendLine($"- [{src.Title}]({src.Url}) ({src.SourceName})");
+                }
+            }
+            sb.AppendLine();
+            sb.AppendLine("---");
+            sb.AppendLine();
+        }
+
+        await File.WriteAllTextAsync(dlg.FileName, sb.ToString(), Encoding.UTF8);
+        StatusMessage = $"Checklist exportado en {dlg.FileName}";
+    }
+
+    private async Task SaveAiSettingsAsync()
+    {
+        await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+        StatusMessage = AiProvider == AiGuideSummarizer.ProviderNone
+            ? "IA desactivada (modo 100% sin IA)."
+            : $"Configuración de IA guardada ({AiProvider}). Pulsa 'Actualizar' en un logro para regenerar su guía.";
+    }
+
+    private AppSettings BuildCurrentSettings(SteamGame? gameOverride = null)
+    {
+        var g = gameOverride ?? SelectedGame;
+        return new AppSettings
+        {
+            SteamProfileInput = SteamProfileInput.Trim(),
+            SteamApiKey = SteamApiKey.Trim(),
+            LastSelectedAppId = g?.AppId,
+            LastSelectedGameName = g?.Name,
+            AiProvider = AiProvider,
+            GeminiApiKey = GeminiApiKey.Trim(),
+            GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? "gemini-3.1-flash-lite" : GeminiModel.Trim(),
+            OllamaEndpoint = string.IsNullOrWhiteSpace(OllamaEndpoint) ? "http://localhost:11434" : OllamaEndpoint.Trim(),
+            OllamaModel = string.IsNullOrWhiteSpace(OllamaModel) ? "llama3.2" : OllamaModel.Trim()
+        };
+    }
+
+    private void NotifyAchievementSummaryChanged()
+    {
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(UnlockedCount));
+        OnPropertyChanged(nameof(MissingCount));
+        OnPropertyChanged(nameof(CompletionPercent));
+        OnPropertyChanged(nameof(MissingTabHeader));
+        OnPropertyChanged(nameof(UnlockedTabHeader));
+        OnPropertyChanged(nameof(AllTabHeader));
+        OnPropertyChanged(nameof(ProgressSummaryText));
+        FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
+        ExportMissingGuidesCommand.RaiseCanExecuteChanged();
+    }
+
+    private static void OpenExternalUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return;
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private void CopyTextToClipboard(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        Clipboard.SetText(text);
+        StatusMessage = "Enlace copiado al portapapeles.";
+    }
+}
