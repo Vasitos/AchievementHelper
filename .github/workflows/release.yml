@@ -1,49 +1,271 @@
-name: Build & Release Windows Self-Contained
+name: Official Windows Release (Semantic Release)
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: official-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout repository with full history
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 11 SDK
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '11.0.x'
 
+      - name: Calculate Semantic Version from commits
+        id: semver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          # Check if HEAD is already tagged with a release tag
+          $headTags = git tag --points-at HEAD "v*"
+          if ($headTags) {
+            Write-Host "HEAD already has release tag(s): $headTags. Skipping release."
+            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            exit 0
+          }
+
+          $lastTag = git tag --list "v*" --sort=-v:refname | Select-Object -First 1
+          if ([string]::IsNullOrWhiteSpace($lastTag)) {
+            $lastTag = "v0.0.0"
+            $commitRange = "HEAD"
+          } else {
+            $commitRange = "$lastTag..HEAD"
+          }
+
+          $cleanVer = $lastTag.TrimStart('v', 'V')
+          $parts = $cleanVer.Split('.')
+          $major = [int]$parts[0]
+          $minor = [int]$parts[1]
+          $patch = [int]$parts[2]
+
+          $rawCommits = git log $commitRange --pretty=format:"%H%x1f%s%x1f%b%x1e"
+          if ([string]::IsNullOrWhiteSpace($rawCommits)) {
+            Write-Host "No new commits since $lastTag."
+            "should_release=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            exit 0
+          }
+
+          $bump = "none" # major > minor > patch
+          $featNotes = New-Object System.Collections.Generic.List[string]
+          $fixNotes  = New-Object System.Collections.Generic.List[string]
+          $testNotes = New-Object System.Collections.Generic.List[string]
+          $otherNotes = New-Object System.Collections.Generic.List[string]
+
+          $entries = $rawCommits -split "`u{001E}" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          foreach ($entry in $entries) {
+            $fields = $entry -split "`u{001F}"
+            $hash = $fields[0].Trim().Substring(0, 7)
+            $subject = $fields[1].Trim()
+            $body = if ($fields.Length -gt 2) { $fields[2].Trim() } else { "" }
+
+            $isBreaking = ($subject -match '^[a-zA-Z]+(\([^)]+\))?!:') -or ($body -match 'BREAKING CHANGE')
+            if ($isBreaking) {
+              $bump = "major"
+            }
+
+            if ($subject -match '^(?<type>feat|fix|test)(?:\((?<scope>[^)]+)\))?(?<bang>!)?:(?<desc>.+)$') {
+              $type = $Matches['type'].ToLowerInvariant()
+              $scope = $Matches['scope']
+              $desc = $Matches['desc'].Trim()
+              $label = if ($scope) { "**${scope}:** $desc ($hash)" } else { "$desc ($hash)" }
+
+              switch ($type) {
+                'feat' {
+                  $featNotes.Add("- $label")
+                  if ($bump -ne 'major') { $bump = 'minor' }
+                }
+                'fix' {
+                  $fixNotes.Add("- $label")
+                  if ($bump -eq 'none') { $bump = 'patch' }
+                }
+                'test' {
+                  $testNotes.Add("- $label")
+                  if ($bump -eq 'none') { $bump = 'patch' }
+                }
+              }
+            } else {
+              # Any commit not matching feat(x):, fix(x):, or test(x): is treated as feat (minor bump)
+              $featNotes.Add("- $subject ($hash)")
+              if ($bump -ne 'major') { $bump = 'minor' }
+            }
+          }
+
+          switch ($bump) {
+            'major' { $major++; $minor = 0; $patch = 0 }
+            'minor' { $minor++; $patch = 0 }
+            'patch' { $patch++ }
+            default { $minor++; $patch = 0 }
+          }
+
+          $nextVersion = "$major.$minor.$patch"
+          $nextTag = "v$nextVersion"
+          Write-Host "Last tag: $lastTag -> Next version: $nextTag (bump: $bump)"
+
+          $notesBuilder = New-Object System.Text.StringBuilder
+          [void]$notesBuilder.AppendLine("## Achievement Helper $nextTag")
+          [void]$notesBuilder.AppendLine("")
+          if ($featNotes.Count -gt 0) {
+            [void]$notesBuilder.AppendLine("### Nuevas funciones (Features)")
+            foreach ($n in $featNotes) { [void]$notesBuilder.AppendLine($n) }
+            [void]$notesBuilder.AppendLine("")
+          }
+          if ($fixNotes.Count -gt 0) {
+            [void]$notesBuilder.AppendLine("### Correcciones (Fixes)")
+            foreach ($n in $fixNotes) { [void]$notesBuilder.AppendLine($n) }
+            [void]$notesBuilder.AppendLine("")
+          }
+          if ($testNotes.Count -gt 0) {
+            [void]$notesBuilder.AppendLine("### Pruebas (Tests)")
+            foreach ($n in $testNotes) { [void]$notesBuilder.AppendLine($n) }
+            [void]$notesBuilder.AppendLine("")
+          }
+          [void]$notesBuilder.AppendLine("### Archivos incluidos")
+          [void]$notesBuilder.AppendLine("- **``AchievementHelper-$nextTag-win-x64.exe``**: Ejecutable único autocontenido (no requiere instalar .NET).")
+          [void]$notesBuilder.AppendLine("- **``AchievementHelper-$nextTag-win-x64-standalone.zip``**: Versión autocontenida comprimida.")
+          [void]$notesBuilder.AppendLine("- **``AchievementHelper-$nextTag-win-x64-portable.zip``**: Versión ligera (requiere .NET 11 Desktop Runtime).")
+          [void]$notesBuilder.AppendLine("- **``SHA256SUMS.txt``**: Sumas de verificación SHA-256.")
+
+          $notesPath = Join-Path $env:RUNNER_TEMP "release_notes.md"
+          [System.IO.File]::WriteAllText($notesPath, $notesBuilder.ToString(), [System.Text.Encoding]::UTF8)
+
+          "should_release=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$nextVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$nextTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "notes_file=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Run unit tests
+        if: steps.semver.outputs.should_release == 'true'
         run: dotnet run --project tests/AchievementHelper.Tests -c Release
 
-      - name: Publish self-contained single-file executable
-        run: >
-          dotnet publish src/AchievementHelper/AchievementHelper.csproj
-          -c Release
-          -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -o publish/win-x64
-
-      - name: Package release ZIP
+      - name: Build & Package Windows executables (.exe)
+        if: steps.semver.outputs.should_release == 'true'
         shell: pwsh
-        run: >
-          Compress-Archive
-          -Path publish/win-x64/AchievementHelper.exe
-          -DestinationPath AchievementHelper-${{ github.ref_name }}-win-x64-standalone.zip
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.semver.outputs.version }}'
+          $tag = '${{ steps.semver.outputs.tag }}'
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            publish/win-x64/AchievementHelper.exe
-            AchievementHelper-${{ github.ref_name }}-win-x64-standalone.zip
-          generate_release_notes: true
+          New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
+
+          # 1. Self-contained single-file .exe (official standalone distribution)
+          dotnet publish src/AchievementHelper/AchievementHelper.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=$ver `
+            -p:AssemblyVersion="$ver.0" `
+            -p:FileVersion="$ver.0" `
+            -o publish/standalone
+          if ($LASTEXITCODE -ne 0) { throw "Standalone publish failed" }
+
+          $standaloneExe = "artifacts/AchievementHelper-$tag-win-x64.exe"
+          Copy-Item "publish/standalone/AchievementHelper.exe" $standaloneExe -Force
+          Compress-Archive -Path "publish/standalone/*" -DestinationPath "artifacts/AchievementHelper-$tag-win-x64-standalone.zip" -Force
+
+          # 2. Framework-dependent lightweight build
+          dotnet publish src/AchievementHelper/AchievementHelper.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained false `
+            -p:Version=$ver `
+            -p:AssemblyVersion="$ver.0" `
+            -p:FileVersion="$ver.0" `
+            -o publish/portable
+          if ($LASTEXITCODE -ne 0) { throw "Portable publish failed" }
+
+          Compress-Archive -Path "publish/portable/*" -DestinationPath "artifacts/AchievementHelper-$tag-win-x64-portable.zip" -Force
+
+          # 3. Generate SHA256SUMS.txt
+          $checksumLines = Get-ChildItem "artifacts/*" -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllLines("artifacts/SHA256SUMS.txt", $checksumLines)
+          Get-ChildItem "artifacts" | Select-Object Name, Length
+
+      - name: Create and push Git tag
+        id: create_tag
+        if: steps.semver.outputs.should_release == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ steps.semver.outputs.tag }}'
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a $tag -m "Release $tag"
+          git push origin $tag
+          if ($LASTEXITCODE -ne 0) { throw "Failed to push tag $tag" }
+          "tag_pushed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Create GitHub Release and upload Windows executables
+        id: create_release
+        if: steps.semver.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = '${{ steps.semver.outputs.tag }}'
+          $notesFile = '${{ steps.semver.outputs.notes_file }}'
+
+          $releaseJson = gh api "repos/${{ github.repository }}/releases" `
+            -X POST `
+            -f tag_name="$tag" `
+            -f name="Achievement Helper $tag" `
+            -F body=@"$notesFile" `
+            -F draft=false `
+            -F prerelease=false | ConvertFrom-Json
+
+          "release_id=$($releaseJson.id)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          $files = Get-ChildItem "artifacts/*" -File | ForEach-Object { $_.FullName }
+          gh release upload $tag @files --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets" }
+
+      - name: Rollback orphaned GitHub Release and Tag on failure
+        if: failure() && (steps.create_tag.outputs.tag_pushed == 'true' || steps.create_release.outputs.release_id != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.semver.outputs.tag }}'
+          $releaseId = '${{ steps.create_release.outputs.release_id }}'
+
+          Write-Warning "Release pipeline failed. Rolling back orphaned tag/release for $tag..."
+
+          if (-not [string]::IsNullOrWhiteSpace($releaseId)) {
+            try {
+              gh api "repos/${{ github.repository }}/releases/$releaseId" -X DELETE
+              Write-Host "Deleted orphaned GitHub Release ID $releaseId"
+            } catch {
+              Write-Warning "Could not delete release ID ${releaseId}: $_"
+            }
+          }
+
+          if ('${{ steps.create_tag.outputs.tag_pushed }}' -eq 'true') {
+            try {
+              git push --delete origin $tag
+              Write-Host "Deleted orphaned remote tag $tag"
+            } catch {
+              Write-Warning "Could not delete remote tag ${tag}: $_"
+            }
+          }
