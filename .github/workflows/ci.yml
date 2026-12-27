@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Test and package (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Run tests
+        run: dotnet run --project tests/AchievementHelper.Tests -c Release
+
+      - name: Check website links and download names
+        run: node scripts/check-web.mjs
+
+      - name: Build portable and installer
+        shell: pwsh
+        run: ./scripts/package.ps1 -Version 0.0.0
+
+      - name: Install silently and check the installed app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Start-Process dist/AchievementHelper-Setup-x64.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Achievement Helper\AchievementHelper.exe"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "App closed on startup with code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-preview
+          path: dist/
+          retention-days: 7
