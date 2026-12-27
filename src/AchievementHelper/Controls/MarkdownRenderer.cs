@@ -16,18 +16,18 @@ public static partial class MarkdownRenderer
         AvaloniaProperty.RegisterAttached<SelectableTextBlock, string?>("MarkdownText", typeof(MarkdownRenderer));
 
     private static readonly FontFamily CodeFont = new("Consolas, DejaVu Sans Mono, Liberation Mono, monospace");
-    private static readonly IBrush TextBrush = new SolidColorBrush(Color.FromRgb(229, 229, 229));
-    private static readonly IBrush ItalicBrush = new SolidColorBrush(Color.FromRgb(212, 212, 212));
-    private static readonly IBrush CodeBackground = new SolidColorBrush(Color.FromRgb(38, 38, 38));
-    private static readonly IBrush CodeBrush = new SolidColorBrush(Color.FromRgb(147, 197, 253));
+    private static readonly IBrush TextBrush = new SolidColorBrush(Color.FromRgb(223, 232, 239));
+    private static readonly IBrush ItalicBrush = new SolidColorBrush(Color.FromRgb(190, 205, 218));
+    private static readonly IBrush CodeBackground = new SolidColorBrush(Color.FromRgb(14, 20, 27));
+    private static readonly IBrush CodeBrush = new SolidColorBrush(Color.FromRgb(154, 214, 250));
 
     static MarkdownRenderer()
     {
         MarkdownTextProperty.Changed.AddClassHandler<SelectableTextBlock>((block, e) =>
         {
             block.ClearSelection();
-            block.FontSize = 13.5;
-            block.LineSpacing = 3;
+            block.FontSize = 14;
+            block.LineSpacing = 4;
             block.Foreground = TextBrush;
             block.Inlines = BuildInlines(e.NewValue as string ?? string.Empty);
         });

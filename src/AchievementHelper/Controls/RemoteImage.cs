@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 
 namespace AchievementHelper.Controls;
@@ -43,6 +44,7 @@ public static class RemoteImage
         image.GetValue(LoadProperty)?.Cancel();
         image.SetValue(LoadProperty, null);
         image.Source = null;
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
         if (url is null || !IsSupportedUrl(url))
             return;
 

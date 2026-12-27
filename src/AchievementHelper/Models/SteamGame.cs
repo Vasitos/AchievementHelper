@@ -12,8 +12,13 @@ public sealed class SteamGame
     public int PlaytimeMinutes { get; init; }
     public bool IsInstalled { get; set; }
 
-    public string HeaderImageUrl =>
-        $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{AppId}/header.jpg";
+    public string HeaderImageUrl => ArtworkUrl("header.jpg");
+    public string HeroImageUrl => ArtworkUrl("library_hero.jpg");
+    public string LogoImageUrl => ArtworkUrl("logo.png");
+    public string CoverImageUrl => ArtworkUrl("library_600x900.jpg");
+
+    private string ArtworkUrl(string file) =>
+        $"https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{AppId}/{file}";
 
     public string PlaySteamUrl => $"steam://run/{AppId}";
 

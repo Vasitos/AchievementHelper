@@ -13,6 +13,12 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeTitle}" />
         <Setter Property="FontWeight" Value="Bold" />
     </Style>
+    <Style Selector="TextBlock.display">
+        <Setter Property="FontSize" Value="{StaticResource FontSizeDisplay}" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="LetterSpacing" Value="-0.5" />
+        <Setter Property="Effect" Value="drop-shadow(0 2 6 #B3080E16)" />
+    </Style>
     <Style Selector="TextBlock.heading">
         <Setter Property="FontSize" Value="{StaticResource FontSizeHeading}" />
         <Setter Property="FontWeight" Value="Bold" />
@@ -25,6 +31,23 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
     </Style>
+    <Style Selector="TextBlock.soft">
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="ListBoxItem:selected TextBlock.caption, ListBoxItem:selected TextBlock.soft">
+        <Setter Property="Foreground" Value="{StaticResource TextBodyBrush}" />
+    </Style>
+    <Style Selector="TextBlock.game">
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.game.installed, ListBoxItem:selected TextBlock.game">
+        <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+    </Style>
+    <Style Selector="Button.nav">
+        <Setter Property="FontSize" Value="{StaticResource FontSizeHeading}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+    </Style>
     <Style Selector="TextBlock.accent">
         <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
     </Style>
@@ -35,20 +58,16 @@
         <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
     </Style>
     <Style Selector="SelectableTextBlock">
-        <Setter Property="SelectionBrush" Value="#2F5C86" />
+        <Setter Property="SelectionBrush" Value="{StaticResource SelectionBrush}" />
     </Style>
 
     <!-- Surfaces -->
     <Style Selector="Border.panel">
-        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="10" />
-        <Setter Property="Padding" Value="14" />
+        <Setter Property="Padding" Value="16,12,16,0" />
     </Style>
     <Style Selector="Border.card">
         <Setter Property="Background" Value="{StaticResource CardBrush}" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
         <Setter Property="Padding" Value="12" />
     </Style>
     <Style Selector="Border.danger">
@@ -59,23 +78,71 @@
     </Style>
     <Style Selector="Border.picture">
         <Setter Property="Background" Value="{StaticResource FieldBrush}" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
         <Setter Property="ClipToBounds" Value="True" />
     </Style>
+    <!-- Golden edge of the achievements that few players have -->
+    <Style Selector="Border.picture.rare">
+        <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
     <Style Selector="Border.badge">
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="CornerRadius" Value="2" />
         <Setter Property="Padding" Value="6,1" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="TextElement.FontSize" Value="{StaticResource FontSizeBadge}" />
         <Setter Property="TextElement.FontWeight" Value="Bold" />
     </Style>
 
-    <!-- Status strip of each achievement -->
-    <Style Selector="Border.status">
-        <Setter Property="Background" Value="{StaticResource WarningBrush}" />
+    <Style Selector="Border.badge.rare">
+        <Setter Property="Background" Value="#43361C" />
+        <Setter Property="TextElement.Foreground" Value="#FFD27A" />
     </Style>
-    <Style Selector="Border.status.unlocked">
-        <Setter Property="Background" Value="{StaticResource SuccessBrush}" />
+    <Style Selector="Border.badge.hidden">
+        <Setter Property="Background" Value="#353463" />
+        <Setter Property="TextElement.Foreground" Value="#D0C8FF" />
+    </Style>
+    <Style Selector="Border.badge.tag">
+        <Setter Property="Background" Value="#4A2E22" />
+        <Setter Property="TextElement.Foreground" Value="#FFC59B" />
+    </Style>
+    <Style Selector="Border.badge.guide">
+        <Setter Property="Background" Value="#17435E" />
+        <Setter Property="TextElement.Foreground" Value="#A5DAFA" />
+    </Style>
+
+    <!-- Artwork: a picture shows up only once it has loaded -->
+    <Style Selector="Image.art">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.35" Easing="CubicEaseOut" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Image.art.loaded">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.hero">
+        <Setter Property="Height" Value="230" />
+    </Style>
+    <Style Selector="Image.logo">
+        <Setter Property="MaxHeight" Value="110" />
+        <Setter Property="MaxWidth" Value="340" />
+    </Style>
+
+    <!-- Notification in the corner -->
+    <Style Selector="Border.toast">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.toast.open">
+        <Setter Property="IsVisible" Value="True" />
+        <Style.Animations>
+            <Animation Duration="0:0:0.28" Easing="CubicEaseOut">
+                <KeyFrame Cue="0%"><Setter Property="TranslateTransform.Y" Value="70" /></KeyFrame>
+                <KeyFrame Cue="100%"><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+            </Animation>
+        </Style.Animations>
     </Style>
 
     <!-- Icon above the text of an empty state -->
@@ -83,12 +150,12 @@
         <Setter Property="Width" Value="36" />
         <Setter Property="Height" Value="36" />
         <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="#8A8A8A" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
     </Style>
 
     <!-- Fields -->
     <Style Selector="TextBox">
-        <Setter Property="SelectionBrush" Value="#2F5C86" />
+        <Setter Property="SelectionBrush" Value="{StaticResource SelectionBrush}" />
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
         <Setter Property="Padding" Value="10,7" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
@@ -96,7 +163,7 @@
     </Style>
     <!-- :empty gives these setters priority over the values in the Fluent template -->
     <Style Selector="TextBox:empty /template/ TextBlock#PART_Placeholder">
-        <Setter Property="Foreground" Value="#8A8A8A" />
+        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Opacity" Value="1" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
@@ -129,8 +196,8 @@
     <Style Selector=":is(Button), ComboBox, ListBoxItem, GridSplitter">
         <Setter Property="FocusAdorner">
             <FocusAdornerTemplate>
-                <Border BorderBrush="{StaticResource TextPrimaryBrush}" BorderThickness="2" CornerRadius="6">
-                    <Border BorderBrush="{StaticResource BgBrush}" BorderThickness="1" CornerRadius="4" />
+                <Border BorderBrush="{StaticResource TextPrimaryBrush}" BorderThickness="2" CornerRadius="3">
+                    <Border BorderBrush="{StaticResource BgBrush}" BorderThickness="1" CornerRadius="1" />
                 </Border>
             </FocusAdornerTemplate>
         </Setter>
@@ -155,13 +222,13 @@
     <Style Selector="Border.account.connected">
         <Setter Property="IsVisible" Value="True" />
     </Style>
-    <ContainerQuery Name="window" Query="max-width:1240">
-        <Style Selector="TextBlock.tagline">
+    <ContainerQuery Name="window" Query="max-width:1140">
+        <Style Selector="Border.account.connected, Button.update /template/ ContentPresenter">
             <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>
-    <ContainerQuery Name="window" Query="max-width:1140">
-        <Style Selector="Border.account.connected">
+    <ContainerQuery Name="window" Query="max-width:1060">
+        <Style Selector="TextBlock.brand">
             <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>
@@ -187,6 +254,31 @@
         <Style Selector="Grid.form > :is(Control).actions">
             <Setter Property="Grid.Row" Value="2" />
             <Setter Property="Margin" Value="0,12,0,0" />
+        </Style>
+    </ContainerQuery>
+
+    <!-- Window height: the picture gives its space to the lists -->
+    <ContainerQuery Name="window" Query="max-height:800">
+        <Style Selector="Border.hero">
+            <Setter Property="Height" Value="150" />
+        </Style>
+        <Style Selector="Image.logo">
+            <Setter Property="MaxHeight" Value="80" />
+        </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="window" Query="max-height:680">
+        <Style Selector="Border.hero">
+            <Setter Property="Height" Value="96" />
+        </Style>
+        <Style Selector="Image.logo">
+            <Setter Property="MaxHeight" Value="60" />
+        </Style>
+    </ContainerQuery>
+
+    <!-- Width of the game page -->
+    <ContainerQuery Name="page" Query="max-width:920">
+        <Style Selector="Button.collapsible /template/ ContentPresenter">
+            <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>
 
@@ -220,12 +312,6 @@
         </Style>
     </ContainerQuery>
     <ContainerQuery Name="achievements" Query="max-width:480">
-        <Style Selector="Border.cover">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="WrapPanel.game-actions > Button /template/ ctrl|Icon">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
         <Style Selector="WrapPanel.options > :is(TemplatedControl)">
             <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
         </Style>
@@ -237,7 +323,7 @@
         </Style>
         <Style Selector="RadioButton">
             <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
-            <Setter Property="Padding" Value="4,8" />
+            <Setter Property="Padding" Value="2,8" />
         </Style>
         <Style Selector="StackPanel.meta">
             <Setter Property="Grid.Column" Value="0" />

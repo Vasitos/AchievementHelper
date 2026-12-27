@@ -14,26 +14,30 @@
 
     <!-- The container names are used by the width rules in Themes/SteamDarkStyles.axaml -->
     <Grid Background="{StaticResource BgBrush}" RowDefinitions="Auto,Auto,Auto,*,Auto"
-          Container.Name="window" Container.Sizing="Width">
+          Container.Name="window" Container.Sizing="WidthAndHeight">
 
         <!-- Row 0: Header Bar -->
-        <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="18,12">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                <Image Source="/Assets/app_icon.png" Width="36" Height="36" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Classes="title" Text="Achievement Helper para Steam" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Classes="caption tagline" TextTrimming="CharacterEllipsis"
-                               Text="Comprueba tus logros, separa los faltantes y consulta guías con sus enlaces fuente" />
+        <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="16,8">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="20">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Image Source="/Assets/app_icon.png" Width="32" Height="32" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    <TextBlock Classes="heading brand" Text="Achievement Helper" VerticalAlignment="Center" />
                 </StackPanel>
+                <Button Grid.Column="1" Classes="nav" Content="Biblioteca"
+                        HorizontalAlignment="Left"
+                        ToolTip.Tip="Volver al inicio de tu biblioteca"
+                        Theme="{StaticResource LinkButtonTheme}"
+                        Command="{Binding ShowHomeCommand}" />
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <Button IsVisible="{Binding HasAvailableUpdate}"
+                    <Button Classes="update" IsVisible="{Binding HasAvailableUpdate}"
+                            ToolTip.Tip="{Binding AvailableUpdate.LatestVersion, StringFormat='Descargar la versión {0}'}"
                             Content="{Binding AvailableUpdate.LatestVersion, StringFormat='Nueva versión {0}'}"
                             ctrl:Icon.Data="{StaticResource IconUp}"
                             Theme="{StaticResource PrimaryButtonTheme}"
                             Command="{Binding OpenUrlCommand}"
                             CommandParameter="{Binding AvailableUpdate.ReleaseUrl}" />
-                    <Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                    <Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="{StaticResource Radius}" Padding="2" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="2">
                             <ToggleButton Content="Flotante"
                                           ctrl:Icon.Data="{StaticResource IconPin}"
@@ -54,7 +58,7 @@
                     </Border>
                     <Border Classes="account"
                             Classes.connected="{Binding HasConnectedProfile}"
-                            Background="{StaticResource SuccessSurfaceBrush}" CornerRadius="6" Padding="10,0">
+                            Background="{StaticResource SuccessSurfaceBrush}" CornerRadius="{StaticResource Radius}" Padding="10,0">
                         <TextBlock Classes="caption success" Text="{Binding ResolvedSteamId64, StringFormat='SteamID: {0}'}"
                                    FontWeight="SemiBold" VerticalAlignment="Center" />
                     </Border>
@@ -180,8 +184,22 @@
                                 <Button Content="Limpiar datos"
                                         ctrl:Icon.Data="{StaticResource IconTrash}"
                                         Theme="{StaticResource DangerButtonTheme}"
-                                        ToolTip.Tip="Borrar perfil, API Keys y caché guardados en este PC"
-                                        Command="{Binding ClearAllDataCommand}" />
+                                        ToolTip.Tip="Borrar perfil, API Keys, caché, pines y etiquetas guardados en este PC">
+                                    <Button.Flyout>
+                                        <Flyout Placement="BottomEdgeAlignedRight">
+                                            <StackPanel Spacing="10" MaxWidth="280">
+                                                <TextBlock Classes="label" Text="¿Borrar todos los datos de este PC?" TextWrapping="Wrap" />
+                                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                           Text="Se borran tu perfil, las API Keys, las guías guardadas y los pines y etiquetas. No se puede deshacer." />
+                                                <Button Content="Borrar todo"
+                                                        ctrl:Icon.Data="{StaticResource IconTrash}"
+                                                        Theme="{StaticResource DangerButtonTheme}"
+                                                        HorizontalAlignment="Right"
+                                                        Command="{Binding ClearAllDataCommand}" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -207,18 +225,15 @@
             </DockPanel>
         </Border>
 
-        <!-- Row 3: Main 3-Column Resizable Workspace -->
-        <Grid x:Name="Workspace" Grid.Row="3" Margin="14">
+        <!-- Row 3: Game list and game page -->
+        <Grid x:Name="Workspace" Grid.Row="3" Background="{StaticResource PageBrush}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="290" MinWidth="230" MaxWidth="350" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="3*" MinWidth="340" />
-                <ColumnDefinition Width="10" />
-                <ColumnDefinition Width="2*" MinWidth="280" />
+                <ColumnDefinition Width="*" MinWidth="640" />
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: Games -->
-            <Border x:Name="GamesPanel" Grid.Column="0" Classes="panel"
+            <Border x:Name="GamesPanel" Grid.Column="0" Classes="panel" Background="{StaticResource SideBrush}"
                     IsVisible="{Binding !IsCompactMode}">
                 <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" MinHeight="24">
@@ -227,7 +242,7 @@
                                 Theme="{StaticResource LinkButtonTheme}"
                                 IsVisible="{Binding IsShowingStoreResults}"
                                 Command="{Binding ShowLibraryGamesCommand}" />
-                        <TextBlock Classes="heading" Text="Juegos" VerticalAlignment="Center" />
+                        <TextBlock Classes="label" Text="{Binding DisplayedGames.Count, StringFormat='Juegos ({0})'}" />
                     </DockPanel>
 
                     <DockPanel Grid.Row="1" Margin="0,0,0,8" HorizontalSpacing="6">
@@ -268,7 +283,7 @@
 
                     <ListBox Grid.Row="4"
                              AutomationProperties.Name="Juegos"
-                             ItemContainerTheme="{StaticResource DarkListBoxItemTheme}"
+                             ItemContainerTheme="{StaticResource GameListItemTheme}"
                              ItemsSource="{Binding DisplayedGames}"
                              SelectedItem="{Binding SelectedGame, Mode=TwoWay}">
                         <ListBox.Styles>
@@ -278,26 +293,19 @@
                         </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="m:SteamGame">
-                                <Grid ColumnDefinitions="72,*" ColumnSpacing="10">
-                                    <Border Classes="picture" Height="34" CornerRadius="4">
+                                <Grid ColumnDefinitions="60,*,Auto,Auto" ColumnSpacing="8" Background="Transparent"
+                                      ToolTip.Tip="{Binding}">
+                                    <Border Classes="picture" Height="28">
                                         <Image ctrl:RemoteImage.Url="{Binding HeaderImageUrl}" Stretch="UniformToFill" />
                                     </Border>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                        <TextBlock Text="{Binding Name}"
-                                                   FontWeight="Bold"
-                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                                                   ToolTip.Tip="{Binding Name}" LineHeight="18" />
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <TextBlock Classes="caption" Text="{Binding AppId, StringFormat='AppID {0}'}" />
-                                            <TextBlock Classes="caption accent" Text="{Binding PlaytimeFormatted}"
-                                                       IsVisible="{Binding PlaytimeFormatted, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                            <Border Classes="badge" IsVisible="{Binding IsInstalled}"
-                                                    ToolTip.Tip="Instalado en este PC"
-                                                    Background="{StaticResource SuccessSurfaceBrush}" Padding="4,0">
-                                                <TextBlock Classes="success" Text="PC" />
-                                            </Border>
-                                        </StackPanel>
-                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Classes="game" Classes.installed="{Binding IsInstalled}"
+                                               Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Classes="caption" Text="{Binding PlaytimeFormatted}" VerticalAlignment="Center" />
+                                    <ctrl:Icon Grid.Column="3" Data="{StaticResource IconCheck}"
+                                               Foreground="{StaticResource SuccessBrush}"
+                                               AutomationProperties.Name="Instalado en este PC"
+                                               ToolTip.Tip="Instalado en este PC"
+                                               IsVisible="{Binding IsInstalled}" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -306,442 +314,510 @@
             </Border>
 
             <!-- Splitter between Games and Achievements -->
-            <GridSplitter Grid.Column="1"
+            <GridSplitter Grid.Column="0" HorizontalAlignment="Right"
                           Theme="{StaticResource DarkGridSplitterTheme}"
                           AutomationProperties.Name="Cambiar el ancho de la lista de juegos"
                           IsVisible="{Binding !IsCompactMode}" />
 
-            <!-- CENTER COLUMN: Onboarding or Separated Achievements -->
-            <Border Grid.Column="2" Classes="panel">
-                <Grid Container.Name="achievements" Container.Sizing="Width">
-                    <!-- Onboarding Empty State -->
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440"
-                                IsVisible="{Binding !HasSelectedGame}">
-                        <Image Source="/Assets/app_icon.png" Width="64" Height="64" Margin="0,0,0,14" RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <!-- Home and game page -->
+            <Grid Grid.Column="1" Container.Name="page" Container.Sizing="Width">
+                <Panel IsVisible="{Binding !HasSelectedGame}">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460"
+                                IsVisible="{Binding !DisplayedGames.Count}">
+                        <Image Source="/Assets/app_icon.png" Width="88" Height="88" Margin="0,0,0,18" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Classes="title" Text="Empieza a cazar tus logros" HorizontalAlignment="Center" Margin="0,0,0,12" />
                         <TextBlock Text="1. Conecta tu perfil de Steam arriba (sin API Key si tu perfil es público).&#x0a;2. Elige un juego de tu biblioteca o búscalo en la tienda.&#x0a;3. Revisa tus logros faltantes y abre sus guías paso a paso."
-                                   Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="22" />
+                                   Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="24" />
                     </StackPanel>
 
-                    <Grid IsVisible="{Binding HasSelectedGame}" RowDefinitions="Auto,Auto,Auto,*">
+                    <ScrollViewer IsVisible="{Binding !!DisplayedGames.Count}">
+                        <StackPanel Margin="24,20" Spacing="16">
+                            <TextBlock Classes="title" Text="Elige un juego" />
+                            <ItemsControl ItemsSource="{Binding ShelfGames}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel ItemSpacing="16" LineSpacing="16" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:SteamGame">
+                                        <Button Theme="{StaticResource CoverButtonTheme}"
+                                                AutomationProperties.Name="{Binding Name}"
+                                                ToolTip.Tip="{Binding Name}"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectGameCommand}"
+                                                CommandParameter="{Binding}">
+                                            <Panel>
+                                                <TextBlock Classes="heading" Text="{Binding Name}" Margin="12"
+                                                           TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" />
+                                                <Image Classes="art" Classes.loaded="{Binding $self.Source, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                       ctrl:RemoteImage.Url="{Binding CoverImageUrl}" Stretch="UniformToFill" />
+                                            </Panel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Panel>
 
-                        <!-- Game Summary Card -->
-                        <Border Grid.Row="0" Classes="card" Margin="0,0,0,10">
-                            <Grid ColumnDefinitions="Auto,*">
-                                <Border Classes="picture cover" Width="160" Height="75" Margin="0,0,14,0" VerticalAlignment="Top">
-                                    <Image ctrl:RemoteImage.Url="{Binding SelectedGame.HeaderImageUrl}" Stretch="UniformToFill" />
-                                </Border>
+                <Grid IsVisible="{Binding HasSelectedGame}" RowDefinitions="Auto,Auto,*">
+                    <!-- Game picture with its logo. Games without them show the name on the small header. -->
+                    <Border Classes="hero" ClipToBounds="True" Background="{StaticResource GuideBrush}">
+                        <Panel>
+                            <Image ctrl:RemoteImage.Url="{Binding SelectedGame.HeaderImageUrl}" Stretch="UniformToFill"
+                                   Opacity="0.5" Effect="blur(24)" />
+                            <Image Classes="art" Classes.loaded="{Binding $self.Source, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                   ctrl:RemoteImage.Url="{Binding SelectedGame.HeroImageUrl}" Stretch="UniformToFill" />
+                            <Border>
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                        <GradientStop Color="#000E141B" Offset="0.35" />
+                                        <GradientStop Color="#D90E141B" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Image x:Name="GameLogo" Classes="art logo" Classes.loaded="{Binding $self.Source, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                   ctrl:RemoteImage.Url="{Binding SelectedGame.LogoImageUrl}"
+                                   AutomationProperties.Name="{Binding SelectedGame.Name}"
+                                   HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="24,0,0,16"
+                 />
+                            <TextBlock Classes="display" Padding="2,0" Text="{Binding SelectedGame.Name}"
+                                       IsVisible="{Binding #GameLogo.Source, Converter={x:Static ObjectConverters.IsNull}}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Bottom" Margin="24,0,24,16" />
+                        </Panel>
+                    </Border>
 
-                                <StackPanel Grid.Column="1" Spacing="6">
-                                    <TextBlock Classes="title" Text="{Binding SelectedGame.Name}" TextWrapping="Wrap" />
-                                    <TextBlock Classes="caption" Text="{Binding ProgressSummaryText}" TextWrapping="Wrap" />
-                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding CompletionPercent, Mode=OneWay}"
-                                                 AutomationProperties.Name="Progreso del juego" />
-                                    <WrapPanel Classes="game-actions" ItemSpacing="6" LineSpacing="6" Margin="0,4,0,0">
-                                        <Button Classes="small" Content="Jugar"
-                                                ctrl:Icon.Data="{StaticResource IconPlay}"
-                                                Theme="{StaticResource PrimaryButtonTheme}"
-                                                Command="{Binding LaunchGameCommand}" />
-                                        <Button Classes="small" Content="Tienda"
-                                                ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                Command="{Binding OpenStorePageCommand}" />
-                                        <Button Classes="small" Content="Cargar guías"
-                                                ctrl:Icon.Data="{StaticResource IconBook}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                IsVisible="{Binding !IsBatchFetchingGuides}"
-                                                Command="{Binding FetchAllMissingGuidesCommand}" />
-                                        <Button Classes="small" Content="Detener"
-                                                ctrl:Icon.Data="{StaticResource IconClose}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                IsVisible="{Binding IsBatchFetchingGuides}"
-                                                Command="{Binding CancelBatchGuidesCommand}" />
-                                        <Button Classes="small" Content="Exportar .md"
-                                                ctrl:Icon.Data="{StaticResource IconFile}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                Command="{Binding ExportMissingGuidesCommand}" />
-                                    </WrapPanel>
-                                </StackPanel>
+                    <!-- Play bar -->
+                    <Border Grid.Row="1" Background="{StaticResource PlayBarBrush}" BoxShadow="{StaticResource CardShadow}" Padding="16,10" ZIndex="1">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="20">
+                            <Button Content="Jugar"
+                                    ctrl:Icon.Data="{StaticResource IconPlay}"
+                                    Theme="{StaticResource PlayButtonTheme}"
+                                    Command="{Binding LaunchGameCommand}" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2"
+                                        IsVisible="{Binding SelectedGame.PlaytimeFormatted, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+                                <TextBlock Classes="caption" Text="Tiempo de juego" />
+                                <TextBlock Classes="label" Text="{Binding SelectedGame.PlaytimeFormatted}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="6">
+                                <TextBlock Classes="caption" Text="{Binding ProgressSummaryText}" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding ProgressSummaryText}" />
+                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding CompletionPercent, Mode=OneWay}"
+                                             AutomationProperties.Name="Progreso del juego" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button Classes="collapsible" Content="Cargar guías"
+                                        ctrl:Icon.Data="{StaticResource IconBook}"
+                                        ToolTip.Tip="Buscar la guía de todos los logros faltantes"
+                                        Theme="{StaticResource SecondaryButtonTheme}"
+                                        IsVisible="{Binding !IsBatchFetchingGuides}"
+                                        Command="{Binding FetchAllMissingGuidesCommand}" />
+                                <Button Classes="collapsible" Content="Detener"
+                                        ctrl:Icon.Data="{StaticResource IconClose}"
+                                        ToolTip.Tip="Detener la búsqueda de guías"
+                                        Theme="{StaticResource SecondaryButtonTheme}"
+                                        IsVisible="{Binding IsBatchFetchingGuides}"
+                                        Command="{Binding CancelBatchGuidesCommand}" />
+                                <Button Classes="collapsible" Content="Exportar .md"
+                                        ctrl:Icon.Data="{StaticResource IconFile}"
+                                        ToolTip.Tip="Exportar los logros faltantes y sus guías"
+                                        Theme="{StaticResource SecondaryButtonTheme}"
+                                        Command="{Binding ExportMissingGuidesCommand}" />
+                                <Button Classes="collapsible" Content="Tienda"
+                                        ctrl:Icon.Data="{StaticResource IconExternal}"
+                                        ToolTip.Tip="Abrir la página de la tienda"
+                                        Theme="{StaticResource SecondaryButtonTheme}"
+                                        Command="{Binding OpenStorePageCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*" MinWidth="340" />
+                            <ColumnDefinition Width="2*" MinWidth="290" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Achievements -->
+                        <Border Grid.Column="0" Classes="panel">
+                            <Grid Container.Name="achievements" Container.Sizing="Width">
+                                <Grid RowDefinitions="Auto,Auto,*">
+
+                                    <!-- Separated Tabs: Missing / Unlocked / All -->
+                                    <Grid Margin="0,0,0,12" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="11*" MaxWidth="124" />
+                                            <ColumnDefinition Width="14*" MaxWidth="170" />
+                                            <ColumnDefinition Width="10*" MaxWidth="104" />
+                                        </Grid.ColumnDefinitions>
+                                        <RadioButton Grid.Column="0" GroupName="AchTabs"
+                                                     IsChecked="{Binding IsMissingTabSelected, Mode=OneWay}"
+                                                     Theme="{StaticResource TabButtonTheme}"
+                                                     Foreground="{StaticResource WarningBrush}" Content="{Binding MissingTabHeader}"
+                                                     Command="{Binding SelectTabCommand}" CommandParameter="Missing" />
+
+                                        <RadioButton Grid.Column="1" GroupName="AchTabs"
+                                                     IsChecked="{Binding IsUnlockedTabSelected, Mode=OneWay}"
+                                                     Theme="{StaticResource TabButtonTheme}"
+                                                     Foreground="{StaticResource SuccessBrush}" Content="{Binding UnlockedTabHeader}"
+                                                     Command="{Binding SelectTabCommand}" CommandParameter="Unlocked" />
+
+                                        <RadioButton Grid.Column="2" GroupName="AchTabs"
+                                                     IsChecked="{Binding IsAllTabSelected, Mode=OneWay}"
+                                                     Theme="{StaticResource TabButtonTheme}"
+                                                     Foreground="{StaticResource AccentBrush}" Content="{Binding AllTabHeader}"
+                                                     Command="{Binding SelectTabCommand}" CommandParameter="All" />
+                                    </Grid>
+
+                                    <!-- Filter, Sort & Collapsible Friend Compare Bar -->
+                                    <StackPanel Grid.Row="1" Margin="0,0,0,10" Spacing="8">
+                                        <Grid Classes="filters" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+                                            <TextBox Text="{Binding AchievementFilterText}"
+                                                     AutomationProperties.Name="Filtrar logros"
+                                                     PlaceholderText="Filtrar logros..." />
+
+                                            <WrapPanel Classes="options" ItemSpacing="6" LineSpacing="6">
+                                                <ComboBox Classes="sort"
+                                                          AutomationProperties.Name="Ordenar logros"
+                                                          ItemsSource="{Binding SortOptions}"
+                                                          ToolTip.Tip="{Binding SelectedSortOption}"
+                                                          SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate x:DataType="x:String">
+                                                            <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                                <ComboBox Classes="tag"
+                                                          AutomationProperties.Name="Filtrar por etiqueta"
+                                                          ItemsSource="{Binding TagFilterOptions}"
+                                                          SelectedItem="{Binding SelectedTagFilter, Mode=TwoWay}" />
+                                                <CheckBox Content="Ocultos"
+                                                          IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
+                                            </WrapPanel>
+
+                                            <Button Grid.Column="2" Classes="icon" Margin="8,0,0,0"
+                                                    ctrl:Icon.Data="{StaticResource IconClose}"
+                                                    AutomationProperties.Name="Limpiar filtros activos"
+                                                    ToolTip.Tip="Limpiar filtros activos"
+                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                    IsVisible="{Binding HasActiveFilters}"
+                                                    Command="{Binding ClearAchievementFiltersCommand}" />
+
+                                            <ToggleButton Grid.Column="3" Margin="8,0,0,0"
+                                                          Content="Amigo"
+                                                          ctrl:Icon.Data="{StaticResource IconUsers}"
+                                                          IsChecked="{Binding IsFriendCompareExpanded, Mode=TwoWay}"
+                                                          ToolTip.Tip="Comparar logros con un amigo de Steam" />
+                                        </Grid>
+
+                                        <Grid IsVisible="{Binding IsFriendCompareExpanded}" ColumnDefinitions="*,Auto,Auto">
+                                            <TextBox Text="{Binding FriendProfileInput}"
+                                                     AutomationProperties.Name="Perfil del amigo"
+                                                     PlaceholderText="SteamID, Vanity o URL del amigo...">
+                                                <TextBox.KeyBindings>
+                                                    <KeyBinding Gesture="Enter" Command="{Binding CompareWithFriendCommand}" />
+                                                </TextBox.KeyBindings>
+                                            </TextBox>
+                                            <Button Grid.Column="1" Margin="8,0,0,0"
+                                                    Content="Comparar"
+                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                    Command="{Binding CompareWithFriendCommand}" />
+                                            <Button Grid.Column="2" Margin="8,0,0,0"
+                                                    Content="Limpiar"
+                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                    IsVisible="{Binding HasFriendComparison}"
+                                                    Command="{Binding ClearFriendComparisonCommand}" />
+                                        </Grid>
+                                        <TextBlock Classes="caption accent" Text="{Binding FriendComparisonSummary}"
+                                                   TextWrapping="Wrap"
+                                                   IsVisible="{Binding HasFriendComparison}" />
+                                    </StackPanel>
+
+                                    <!-- Achievements List -->
+                                    <Grid Grid.Row="2">
+                                        <ListBox AutomationProperties.Name="Logros"
+                                                 ItemContainerTheme="{StaticResource DarkListBoxItemTheme}"
+                                                 ItemsSource="{Binding DisplayedAchievements}"
+                                                 SelectedItem="{Binding SelectedAchievement, Mode=TwoWay}">
+                                            <ListBox.Styles>
+                                                <Style Selector="ListBoxItem" x:DataType="m:AchievementItem">
+                                                    <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                                                </Style>
+                                            </ListBox.Styles>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate x:DataType="m:AchievementItem">
+                                                    <Grid ColumnDefinitions="56,*" ColumnSpacing="12">
+                                                        <Border Classes="picture" Classes.rare="{Binding IsRare}" Width="56" Height="56" VerticalAlignment="Top">
+                                                            <Image ctrl:RemoteImage.Url="{Binding EffectiveIconUrl}" Stretch="UniformToFill" />
+                                                        </Border>
+
+                                                        <Grid Grid.Column="1" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                                                            <StackPanel Spacing="4">
+                                                                <DockPanel HorizontalSpacing="6">
+                                                                    <ctrl:Icon DockPanel.Dock="Left"
+                                                                               Data="{StaticResource IconPin}"
+                                                                               Foreground="{StaticResource AccentBrush}"
+                                                                               AutomationProperties.Name="Fijado"
+                                                                               IsVisible="{Binding IsPinned}" />
+                                                                    <TextBlock Classes="heading" Text="{Binding DisplayName}"
+                                                                               TextWrapping="Wrap" LineHeight="20" />
+                                                                </DockPanel>
+                                                                <WrapPanel ItemSpacing="6" LineSpacing="4">
+                                                                    <Border Classes="badge rare" IsVisible="{Binding IsRare}">
+                                                                        <TextBlock Text="Raro" />
+                                                                    </Border>
+                                                                    <Border Classes="badge hidden" IsVisible="{Binding IsHidden}">
+                                                                        <TextBlock Text="Oculto" />
+                                                                    </Border>
+                                                                    <Border Classes="badge tag" IsVisible="{Binding HasUserTag}">
+                                                                        <TextBlock Text="{Binding UserTag}" />
+                                                                    </Border>
+                                                                    <Border Classes="badge guide" IsVisible="{Binding HasGuide}">
+                                                                        <TextBlock Text="Guía" />
+                                                                    </Border>
+                                                                </WrapPanel>
+                                                                <TextBlock Classes="soft" Text="{Binding EffectiveDescription}"
+                                                                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="18" />
+                                                                <StackPanel IsVisible="{Binding HasProgress}" Spacing="2">
+                                                                    <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                                                 AutomationProperties.Name="Progreso del logro" />
+                                                                    <TextBlock Classes="caption" Text="{Binding ProgressLabel}" />
+                                                                </StackPanel>
+                                                            </StackPanel>
+
+                                                            <StackPanel Classes="meta">
+                                                                <TextBlock Classes="caption" Text="{Binding RarityLabel}" HorizontalAlignment="Right" />
+                                                                <TextBlock Classes="caption accent" Text="{Binding FriendStatusLabel}" HorizontalAlignment="Right"
+                                                                           IsVisible="{Binding HasFriendComparison}" />
+                                                                <TextBlock Classes="caption success" Text="{Binding UnlockDateFormatted}" HorizontalAlignment="Right"
+                                                                           IsVisible="{Binding IsUnlocked}" />
+                                                                <TextBlock Classes="caption warning" Text="Faltante" FontWeight="SemiBold" HorizontalAlignment="Right"
+                                                                           IsVisible="{Binding !IsUnlocked}" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+
+                                        <!-- Empty Filter State -->
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
+                                                    IsVisible="{Binding !DisplayedAchievements.Count}">
+                                            <ctrl:Icon Classes="empty" Data="{StaticResource IconList}" />
+                                            <TextBlock Text="Ningún logro coincide con los filtros actuales."
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       TextWrapping="Wrap" TextAlignment="Center" />
+                                            <Button Content="Limpiar filtros"
+                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                    HorizontalAlignment="Center"
+                                                    IsVisible="{Binding HasActiveFilters}"
+                                                    Command="{Binding ClearAchievementFiltersCommand}" />
+                                        </StackPanel>
+
+                                        <!-- Loading Overlay -->
+                                        <Border IsVisible="{Binding IsBusyAchievements}"
+                                                Background="#F21B2838">
+                                            <TextBlock Classes="heading accent" Text="Cargando logros desde Steam..."
+                                                       AutomationProperties.LiveSetting="Polite"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </Grid>
+                                </Grid>
                             </Grid>
                         </Border>
 
-                        <!-- Separated Tabs: Missing / Unlocked / All -->
-                        <Grid Grid.Row="1" Margin="0,0,0,10" ColumnDefinitions="11*,14*,10*" ColumnSpacing="8">
-                            <RadioButton Grid.Column="0" GroupName="AchTabs"
-                                         IsChecked="{Binding IsMissingTabSelected, Mode=OneWay}"
-                                         Theme="{StaticResource TabButtonTheme}" Classes="missing"
-                                         Foreground="{StaticResource WarningBrush}" Content="{Binding MissingTabHeader}"
-                                         Command="{Binding SelectTabCommand}" CommandParameter="Missing" />
+                        <!-- Splitter between Achievements and Guide -->
+                        <GridSplitter Grid.Column="0" HorizontalAlignment="Right" Theme="{StaticResource DarkGridSplitterTheme}"
+                                      AutomationProperties.Name="Cambiar el ancho de la guía" />
 
-                            <RadioButton Grid.Column="1" GroupName="AchTabs"
-                                         IsChecked="{Binding IsUnlockedTabSelected, Mode=OneWay}"
-                                         Theme="{StaticResource TabButtonTheme}" Classes="unlocked"
-                                         Foreground="{StaticResource SuccessBrush}" Content="{Binding UnlockedTabHeader}"
-                                         Command="{Binding SelectTabCommand}" CommandParameter="Unlocked" />
+                        <!-- RIGHT COLUMN: Mini-Guide & Sources -->
+                        <Border Grid.Column="1" Classes="panel" Background="{StaticResource GuideBrush}">
+                            <Grid>
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="280" Spacing="12"
+                                            IsVisible="{Binding !HasSelectedAchievement}">
+                                    <ctrl:Icon Classes="empty" Data="{StaticResource IconBook}" />
+                                    <TextBlock Text="Selecciona un logro de la lista para ver su pequeña guía y los enlaces fuente."
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" TextAlignment="Center" LineHeight="20" />
+                                </StackPanel>
 
-                            <RadioButton Grid.Column="2" GroupName="AchTabs"
-                                         IsChecked="{Binding IsAllTabSelected, Mode=OneWay}"
-                                         Theme="{StaticResource TabButtonTheme}" Classes="all"
-                                         Foreground="{StaticResource AccentBrush}" Content="{Binding AllTabHeader}"
-                                         Command="{Binding SelectTabCommand}" CommandParameter="All" />
-                        </Grid>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-12,0"
+                                              IsVisible="{Binding HasSelectedAchievement}">
+                                    <StackPanel Margin="0,0,12,16" Spacing="12">
+                                        <!-- Selected Achievement Header -->
+                                        <Grid ColumnDefinitions="64,*" ColumnSpacing="12">
+                                            <Border Classes="picture" Classes.rare="{Binding SelectedAchievement.IsRare, FallbackValue=False}" Width="64" Height="64" VerticalAlignment="Top">
+                                                <Image ctrl:RemoteImage.Url="{Binding SelectedAchievement.EffectiveIconUrl}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Classes="title" Text="{Binding SelectedAchievement.DisplayName}"
+                                                           TextWrapping="Wrap" LineHeight="24" />
+                                                <TextBlock Classes="caption" Text="{Binding SelectedAchievement.DisplayNameEnglish, StringFormat='Inglés: {0}'}"
+                                                           TextWrapping="Wrap"
+                                                           IsVisible="{Binding SelectedAchievement.HasDifferentEnglishName, FallbackValue=False}" />
+                                                <TextBlock Classes="caption accent" Text="{Binding SelectedAchievement.RarityLabel}" />
+                                            </StackPanel>
+                                        </Grid>
 
-                        <!-- Filter, Sort & Collapsible Friend Compare Bar -->
-                        <StackPanel Grid.Row="2" Margin="0,0,0,10" Spacing="8">
-                            <Grid Classes="filters" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
-                                <TextBox Text="{Binding AchievementFilterText}"
-                                         AutomationProperties.Name="Filtrar logros"
-                                         PlaceholderText="Filtrar logros..." />
+                                        <TextBlock Text="{Binding SelectedAchievement.EffectiveDescription}" TextWrapping="Wrap" LineHeight="20" />
 
-                                <WrapPanel Classes="options" ItemSpacing="6" LineSpacing="6">
-                                    <ComboBox Classes="sort"
-                                              AutomationProperties.Name="Ordenar logros"
-                                              ItemsSource="{Binding SortOptions}"
-                                              ToolTip.Tip="{Binding SelectedSortOption}"
-                                              SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate x:DataType="x:String">
-                                                <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" />
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                    <ComboBox Classes="tag"
-                                              AutomationProperties.Name="Filtrar por etiqueta"
-                                              ItemsSource="{Binding TagFilterOptions}"
-                                              SelectedItem="{Binding SelectedTagFilter, Mode=TwoWay}" />
-                                    <CheckBox Content="Ocultos"
-                                              IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
-                                </WrapPanel>
+                                        <!-- Pin & Tag Actions (with active visual state) -->
+                                        <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                            <ToggleButton Classes="small" Content="Fijar"
+                                                          ctrl:Icon.Data="{StaticResource IconPin}"
+                                                          IsChecked="{Binding SelectedAchievement.IsPinned, Mode=OneWay}"
+                                                          Command="{Binding TogglePinAchievementCommand}" />
+                                            <ToggleButton Classes="small" Content="Perdible"
+                                                          IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Perdible, Mode=OneWay}"
+                                                          Command="{Binding SetAchievementTagCommand}" CommandParameter="Perdible" />
+                                            <ToggleButton Classes="small" Content="Multijugador"
+                                                          IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Multijugador, Mode=OneWay}"
+                                                          Command="{Binding SetAchievementTagCommand}" CommandParameter="Multijugador" />
+                                            <ToggleButton Classes="small" Content="DLC"
+                                                          IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=DLC, Mode=OneWay}"
+                                                          Command="{Binding SetAchievementTagCommand}" CommandParameter="DLC" />
+                                        </WrapPanel>
 
-                                <Button Grid.Column="2" Classes="icon" Margin="8,0,0,0"
-                                        ctrl:Icon.Data="{StaticResource IconClose}"
-                                        AutomationProperties.Name="Limpiar filtros activos"
-                                        ToolTip.Tip="Limpiar filtros activos"
-                                        Theme="{StaticResource SecondaryButtonTheme}"
-                                        IsVisible="{Binding HasActiveFilters}"
-                                        Command="{Binding ClearAchievementFiltersCommand}" />
+                                        <!-- Mini-Guide Header -->
+                                        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                                            <WrapPanel ItemSpacing="10" LineSpacing="8">
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                    <TextBlock Classes="heading" Text="Cómo conseguirlo" VerticalAlignment="Center" />
+                                                    <Border Classes="badge hidden" IsVisible="{Binding SelectedAchievement.Guide.IsAiEnhanced, FallbackValue=False}"
+                                                            ToolTip.Tip="Resumen creado con IA">
+                                                        <TextBlock Text="IA" />
+                                                    </Border>
+                                                </StackPanel>
+                                                <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                                    <Button Classes="small" Content="Traducir"
+                                                            ctrl:Icon.Data="{StaticResource IconGlobe}"
+                                                            Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding TranslateGuideCommand}" />
+                                                    <Button Classes="small" Content="Actualizar"
+                                                            ctrl:Icon.Data="{StaticResource IconRefresh}"
+                                                            Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding RefreshSelectedGuideCommand}" />
+                                                </WrapPanel>
+                                            </WrapPanel>
+                                        </Border>
 
-                                <ToggleButton Grid.Column="3" Margin="8,0,0,0"
-                                              Content="Amigo"
-                                              ctrl:Icon.Data="{StaticResource IconUsers}"
-                                              IsChecked="{Binding IsFriendCompareExpanded, Mode=TwoWay}"
-                                              ToolTip.Tip="Comparar logros con un amigo de Steam" />
-                            </Grid>
+                                        <Border Classes="card" IsVisible="{Binding SelectedAchievement.IsLoadingGuide, FallbackValue=False}">
+                                            <TextBlock Text="Buscando guía en Steam Community y wikis públicas..." TextWrapping="Wrap"
+                                                       AutomationProperties.LiveSetting="Polite" />
+                                        </Border>
 
-                            <Grid IsVisible="{Binding IsFriendCompareExpanded}" ColumnDefinitions="*,Auto,Auto">
-                                <TextBox Text="{Binding FriendProfileInput}"
-                                         AutomationProperties.Name="Perfil del amigo"
-                                         PlaceholderText="SteamID, Vanity o URL del amigo...">
-                                    <TextBox.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding CompareWithFriendCommand}" />
-                                    </TextBox.KeyBindings>
-                                </TextBox>
-                                <Button Grid.Column="1" Margin="8,0,0,0"
-                                        Content="Comparar"
-                                        Theme="{StaticResource SecondaryButtonTheme}"
-                                        Command="{Binding CompareWithFriendCommand}" />
-                                <Button Grid.Column="2" Margin="8,0,0,0"
-                                        Content="Limpiar"
-                                        Theme="{StaticResource SecondaryButtonTheme}"
-                                        IsVisible="{Binding HasFriendComparison}"
-                                        Command="{Binding ClearFriendComparisonCommand}" />
-                            </Grid>
-                            <TextBlock Classes="caption accent" Text="{Binding FriendComparisonSummary}"
-                                       TextWrapping="Wrap"
-                                       IsVisible="{Binding HasFriendComparison}" />
-                        </StackPanel>
+                                        <Border Classes="card danger"
+                                                IsVisible="{Binding SelectedAchievement.GuideError, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                                            <StackPanel Spacing="10">
+                                                <TextBlock Text="{Binding SelectedAchievement.GuideError}" TextWrapping="Wrap"
+                                                           AutomationProperties.LiveSetting="Assertive" />
+                                                <Button Classes="small" Content="Reintentar"
+                                                        ctrl:Icon.Data="{StaticResource IconRefresh}"
+                                                        HorizontalAlignment="Left"
+                                                        Theme="{StaticResource SecondaryButtonTheme}"
+                                                        Command="{Binding RefreshSelectedGuideCommand}" />
+                                            </StackPanel>
+                                        </Border>
 
-                        <!-- Achievements List -->
-                        <Grid Grid.Row="3">
-                            <ListBox AutomationProperties.Name="Logros"
-                                     ItemContainerTheme="{StaticResource DarkListBoxItemTheme}"
-                                     ItemsSource="{Binding DisplayedAchievements}"
-                                     SelectedItem="{Binding SelectedAchievement, Mode=TwoWay}">
-                                <ListBox.Styles>
-                                    <Style Selector="ListBoxItem" x:DataType="m:AchievementItem">
-                                        <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
-                                    </Style>
-                                </ListBox.Styles>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate x:DataType="m:AchievementItem">
-                                        <Grid ColumnDefinitions="4,48,*" ColumnSpacing="10">
-                                            <!-- Left status strip -->
-                                            <Border Grid.Column="0" CornerRadius="2" Classes="status" Classes.unlocked="{Binding IsUnlocked}" />
-
-                                            <Border Grid.Column="1" Classes="picture" Width="48" Height="48">
-                                                <Image ctrl:RemoteImage.Url="{Binding EffectiveIconUrl}" Stretch="UniformToFill" />
+                                        <!-- Guide Content -->
+                                        <StackPanel Spacing="12" IsVisible="{Binding SelectedAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                                            <Border Classes="card" Padding="14">
+                                                <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding SelectedAchievement.Guide.SummaryText}"
+                                                                     TextWrapping="Wrap" />
                                             </Border>
 
-                                            <Grid Grid.Column="2" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                                                <StackPanel Spacing="4">
-                                                    <DockPanel HorizontalSpacing="6">
-                                                        <ctrl:Icon DockPanel.Dock="Left"
-                                                                   Data="{StaticResource IconPin}"
-                                                                   Foreground="{StaticResource AccentBrush}"
-                                                                   AutomationProperties.Name="Fijado"
-                                                                   IsVisible="{Binding IsPinned}" />
-                                                        <TextBlock Classes="heading" Text="{Binding DisplayName}"
-                                                                   TextWrapping="Wrap" LineHeight="20" />
-                                                    </DockPanel>
-                                                    <WrapPanel ItemSpacing="6" LineSpacing="4">
-                                                        <Border Classes="badge" IsVisible="{Binding IsRare}" Background="#3B2F14">
-                                                            <TextBlock Text="RARO" Foreground="#FBBF24" />
-                                                        </Border>
-                                                        <Border Classes="badge" IsVisible="{Binding IsHidden}" Background="#312E59">
-                                                            <TextBlock Text="OCULTO" Foreground="#C4B5FD" />
-                                                        </Border>
-                                                        <Border Classes="badge" IsVisible="{Binding HasUserTag}" Background="#3D2B1F">
-                                                            <TextBlock Text="{Binding UserTag}" Foreground="#FDBA74" />
-                                                        </Border>
-                                                        <Border Classes="badge" IsVisible="{Binding HasGuide}" Background="#1B3A4B">
-                                                            <TextBlock Classes="accent" Text="Guía" />
-                                                        </Border>
-                                                    </WrapPanel>
-                                                    <TextBlock Text="{Binding EffectiveDescription}"
-                                                               Foreground="{StaticResource TextSecondaryBrush}"
-                                                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" LineHeight="18" />
-                                                    <StackPanel IsVisible="{Binding HasProgress}" Spacing="2">
-                                                        <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}"
-                                                                     AutomationProperties.Name="Progreso del logro" />
-                                                        <TextBlock Classes="caption" Text="{Binding ProgressLabel}" />
-                                                    </StackPanel>
-                                                </StackPanel>
+                                            <!-- Guide Images / Maps -->
+                                            <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.ImageUrls}"
+                                                          IsVisible="{Binding !!SelectedAchievement.Guide.ImageUrls.Count, FallbackValue=False}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel ItemSpacing="8" LineSpacing="8" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="x:String">
+                                                        <Button Theme="{StaticResource LinkButtonTheme}"
+                                                                Padding="0"
+                                                                AutomationProperties.Name="Abrir imagen completa en el navegador"
+                                                                ToolTip.Tip="Abrir imagen completa en el navegador"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                CommandParameter="{Binding}">
+                                                            <Border Classes="picture" Width="116" Height="72" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                                                <Image ctrl:RemoteImage.Url="{Binding}" Stretch="UniformToFill" />
+                                                            </Border>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
 
-                                                <StackPanel Classes="meta">
-                                                    <TextBlock Classes="caption" Text="{Binding RarityLabel}" HorizontalAlignment="Right" />
-                                                    <TextBlock Classes="caption accent" Text="{Binding FriendStatusLabel}" HorizontalAlignment="Right"
-                                                               IsVisible="{Binding HasFriendComparison}" />
-                                                    <TextBlock Classes="caption success" Text="{Binding UnlockDateFormatted}" HorizontalAlignment="Right"
-                                                               IsVisible="{Binding IsUnlocked}" />
-                                                    <TextBlock Classes="caption warning" Text="FALTANTE" FontWeight="Bold" HorizontalAlignment="Right"
-                                                               IsVisible="{Binding !IsUnlocked}" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                            <!-- Sources where info came from (hidden if empty) -->
+                                            <StackPanel Spacing="8" IsVisible="{Binding !!SelectedAchievement.Guide.Sources.Count, FallbackValue=False}">
+                                                <TextBlock Classes="label" Text="Fuentes de donde se obtuvo la información" TextWrapping="Wrap" />
+                                                <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.Sources}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="m:GuideSourceLink">
+                                                            <Border Classes="card" Margin="0,0,0,6">
+                                                                <StackPanel Spacing="3">
+                                                                    <TextBlock Classes="caption accent" Text="{Binding SourceName}" />
+                                                                    <TextBlock Classes="label" Text="{Binding Title}" TextWrapping="Wrap" />
+                                                                    <TextBlock Classes="caption" Text="{Binding Url}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Url}" />
+                                                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,5,0,0">
+                                                                        <Button Classes="small" Content="Abrir enlace"
+                                                                                ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                                CommandParameter="{Binding Url}" />
+                                                                        <Button Classes="small" Content="Copiar URL"
+                                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CopyUrlCommand}"
+                                                                                CommandParameter="{Binding Url}" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
 
-                            <!-- Empty Filter State -->
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12"
-                                        IsVisible="{Binding !DisplayedAchievements.Count}">
-                                <ctrl:Icon Classes="empty" Data="{StaticResource IconList}" />
-                                <TextBlock Text="Ningún logro coincide con los filtros actuales."
-                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                           TextWrapping="Wrap" TextAlignment="Center" />
-                                <Button Content="Limpiar filtros"
-                                        Theme="{StaticResource SecondaryButtonTheme}"
-                                        HorizontalAlignment="Center"
-                                        IsVisible="{Binding HasActiveFilters}"
-                                        Command="{Binding ClearAchievementFiltersCommand}" />
-                            </StackPanel>
-
-                            <!-- Loading Overlay -->
-                            <Border IsVisible="{Binding IsBusyAchievements}"
-                                    Background="#F21A1A1A" CornerRadius="8">
-                                <TextBlock Classes="heading accent" Text="Cargando logros desde Steam..."
-                                           AutomationProperties.LiveSetting="Polite"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                        </Grid>
+                                            <!-- Fallback / Quick Search Links -->
+                                            <StackPanel Spacing="8">
+                                                <TextBlock Classes="label" Text="Búsquedas rápidas adicionales" />
+                                                <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.FallbackSearchLinks}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="m:GuideSourceLink">
+                                                            <Border Classes="card" Padding="12,8" Margin="0,0,0,6">
+                                                                <DockPanel HorizontalSpacing="8">
+                                                                    <Button Classes="small" Content="Abrir"
+                                                                            DockPanel.Dock="Right"
+                                                                            ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                            AutomationProperties.Name="{Binding Title, StringFormat='Abrir: {0}'}"
+                                                                            Theme="{StaticResource SecondaryButtonTheme}"
+                                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                            CommandParameter="{Binding Url}" />
+                                                                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                                                                        <TextBlock Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Classes="caption" Text="{Binding Url}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Url}" />
+                                                                    </StackPanel>
+                                                                </DockPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
                     </Grid>
                 </Grid>
-            </Border>
-
-            <!-- Splitter between Achievements and Guide -->
-            <GridSplitter Grid.Column="3" Theme="{StaticResource DarkGridSplitterTheme}"
-                          AutomationProperties.Name="Cambiar el ancho de la guía" />
-
-            <!-- RIGHT COLUMN: Mini-Guide & Sources -->
-            <Border Grid.Column="4" Classes="panel">
-                <Grid>
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="280" Spacing="12"
-                                IsVisible="{Binding !HasSelectedAchievement}">
-                        <ctrl:Icon Classes="empty" Data="{StaticResource IconBook}" />
-                        <TextBlock Text="Selecciona un logro de la lista para ver su pequeña guía y los enlaces fuente."
-                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                   TextWrapping="Wrap" TextAlignment="Center" LineHeight="20" />
-                    </StackPanel>
-
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,-12,0"
-                                  IsVisible="{Binding HasSelectedAchievement}">
-                        <StackPanel Margin="0,0,12,0" Spacing="12">
-                            <!-- Selected Achievement Header -->
-                            <Grid ColumnDefinitions="56,*" ColumnSpacing="12">
-                                <Border Classes="picture" Width="56" Height="56" VerticalAlignment="Top">
-                                    <Image ctrl:RemoteImage.Url="{Binding SelectedAchievement.EffectiveIconUrl}" Stretch="UniformToFill" />
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                    <TextBlock Classes="title" Text="{Binding SelectedAchievement.DisplayName}"
-                                               TextWrapping="Wrap" LineHeight="24" />
-                                    <TextBlock Classes="caption" Text="{Binding SelectedAchievement.DisplayNameEnglish, StringFormat='Inglés: {0}'}"
-                                               TextWrapping="Wrap"
-                                               IsVisible="{Binding SelectedAchievement.HasDifferentEnglishName, FallbackValue=False}" />
-                                    <TextBlock Classes="caption accent" Text="{Binding SelectedAchievement.RarityLabel}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <TextBlock Text="{Binding SelectedAchievement.EffectiveDescription}" TextWrapping="Wrap" LineHeight="20" />
-
-                            <!-- Pin & Tag Actions (with active visual state) -->
-                            <WrapPanel ItemSpacing="6" LineSpacing="6">
-                                <ToggleButton Classes="small" Content="Fijar"
-                                              ctrl:Icon.Data="{StaticResource IconPin}"
-                                              IsChecked="{Binding SelectedAchievement.IsPinned, Mode=OneWay}"
-                                              Command="{Binding TogglePinAchievementCommand}" />
-                                <ToggleButton Classes="small" Content="Perdible"
-                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Perdible, Mode=OneWay}"
-                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="Perdible" />
-                                <ToggleButton Classes="small" Content="Multijugador"
-                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=Multijugador, Mode=OneWay}"
-                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="Multijugador" />
-                                <ToggleButton Classes="small" Content="DLC"
-                                              IsChecked="{Binding SelectedAchievement.UserTag, Converter={StaticResource StrEquals}, ConverterParameter=DLC, Mode=OneWay}"
-                                              Command="{Binding SetAchievementTagCommand}" CommandParameter="DLC" />
-                            </WrapPanel>
-
-                            <!-- Mini-Guide Header -->
-                            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
-                                <WrapPanel ItemSpacing="10" LineSpacing="8">
-                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <TextBlock Classes="heading" Text="Cómo conseguirlo" VerticalAlignment="Center" />
-                                        <Border Classes="badge" IsVisible="{Binding SelectedAchievement.Guide.IsAiEnhanced, FallbackValue=False}"
-                                                ToolTip.Tip="Resumen creado con IA"
-                                                Background="#2A244D">
-                                            <TextBlock Text="IA" Foreground="#DDD6FE" />
-                                        </Border>
-                                    </StackPanel>
-                                    <WrapPanel ItemSpacing="6" LineSpacing="6">
-                                        <Button Classes="small" Content="Traducir"
-                                                ctrl:Icon.Data="{StaticResource IconGlobe}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                Command="{Binding TranslateGuideCommand}" />
-                                        <Button Classes="small" Content="Actualizar"
-                                                ctrl:Icon.Data="{StaticResource IconRefresh}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                Command="{Binding RefreshSelectedGuideCommand}" />
-                                    </WrapPanel>
-                                </WrapPanel>
-                            </Border>
-
-                            <Border Classes="card" IsVisible="{Binding SelectedAchievement.IsLoadingGuide, FallbackValue=False}">
-                                <TextBlock Text="Buscando guía en Steam Community y wikis públicas..." TextWrapping="Wrap"
-                                           AutomationProperties.LiveSetting="Polite" />
-                            </Border>
-
-                            <Border Classes="card danger"
-                                    IsVisible="{Binding SelectedAchievement.GuideError, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="{Binding SelectedAchievement.GuideError}" TextWrapping="Wrap"
-                                               AutomationProperties.LiveSetting="Assertive" />
-                                    <Button Classes="small" Content="Reintentar"
-                                            ctrl:Icon.Data="{StaticResource IconRefresh}"
-                                            HorizontalAlignment="Left"
-                                            Theme="{StaticResource SecondaryButtonTheme}"
-                                            Command="{Binding RefreshSelectedGuideCommand}" />
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Guide Content -->
-                            <StackPanel Spacing="12" IsVisible="{Binding SelectedAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
-                                <Border Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
-                                    <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding SelectedAchievement.Guide.SummaryText}"
-                                                         TextWrapping="Wrap" />
-                                </Border>
-
-                                <!-- Guide Images / Maps -->
-                                <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.ImageUrls}"
-                                              IsVisible="{Binding !!SelectedAchievement.Guide.ImageUrls.Count, FallbackValue=False}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel ItemSpacing="8" LineSpacing="8" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="x:String">
-                                            <Button Theme="{StaticResource LinkButtonTheme}"
-                                                    Padding="0"
-                                                    AutomationProperties.Name="Abrir imagen completa en el navegador"
-                                                    ToolTip.Tip="Abrir imagen completa en el navegador"
-                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
-                                                    CommandParameter="{Binding}">
-                                                <Border Classes="picture" Width="116" Height="72" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                                    <Image ctrl:RemoteImage.Url="{Binding}" Stretch="UniformToFill" />
-                                                </Border>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <!-- Sources where info came from (hidden if empty) -->
-                                <StackPanel Spacing="8" IsVisible="{Binding !!SelectedAchievement.Guide.Sources.Count, FallbackValue=False}">
-                                    <TextBlock Classes="label" Text="Fuentes de donde se obtuvo la información" TextWrapping="Wrap" />
-                                    <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.Sources}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="m:GuideSourceLink">
-                                                <Border Classes="card" Margin="0,0,0,6">
-                                                    <StackPanel Spacing="3">
-                                                        <TextBlock Classes="caption accent" Text="{Binding SourceName}" />
-                                                        <TextBlock Classes="label" Text="{Binding Title}" TextWrapping="Wrap" />
-                                                        <TextBlock Classes="caption" Text="{Binding Url}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Url}" />
-                                                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,5,0,0">
-                                                            <Button Classes="small" Content="Abrir enlace"
-                                                                    ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                                    Theme="{StaticResource SecondaryButtonTheme}"
-                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
-                                                                    CommandParameter="{Binding Url}" />
-                                                            <Button Classes="small" Content="Copiar URL"
-                                                                    Theme="{StaticResource SecondaryButtonTheme}"
-                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).CopyUrlCommand}"
-                                                                    CommandParameter="{Binding Url}" />
-                                                        </StackPanel>
-                                                    </StackPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-
-                                <!-- Fallback / Quick Search Links -->
-                                <StackPanel Spacing="8">
-                                    <TextBlock Classes="label" Text="Búsquedas rápidas adicionales" />
-                                    <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.FallbackSearchLinks}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="m:GuideSourceLink">
-                                                <Border Classes="card" Padding="12,8" Margin="0,0,0,6">
-                                                    <DockPanel HorizontalSpacing="8">
-                                                        <Button Classes="small" Content="Abrir"
-                                                                DockPanel.Dock="Right"
-                                                                ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                                AutomationProperties.Name="{Binding Title, StringFormat='Abrir: {0}'}"
-                                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
-                                                                CommandParameter="{Binding Url}" />
-                                                        <StackPanel VerticalAlignment="Center" Spacing="2">
-                                                            <TextBlock Classes="label" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Classes="caption" Text="{Binding Url}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Url}" />
-                                                        </StackPanel>
-                                                    </DockPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
-                </Grid>
-            </Border>
+            </Grid>
         </Grid>
 
-        <!-- Row 4: Status Bar + Busy Indicator + Floating Toast -->
-        <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,6">
+        <!-- Row 4: Status Bar -->
+        <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,6">
             <DockPanel HorizontalSpacing="10">
-                <Border DockPanel.Dock="Right" Classes="badge"
-                        IsVisible="{Binding HasToast}"
-                        Background="{StaticResource SuccessSurfaceBrush}" Padding="10,2">
-                    <TextBlock Classes="caption success" Text="{Binding ToastMessage}" AutomationProperties.LiveSetting="Polite" />
-                </Border>
                 <TextBlock DockPanel.Dock="Right" Classes="caption accent"
                            Text="Trabajando..."
                            IsVisible="{Binding IsAnyBusy}"
@@ -749,6 +825,18 @@
                 <TextBlock Classes="caption" Text="{Binding StatusMessage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                            AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
+        </Border>
+
+        <!-- Notification -->
+        <Border Grid.Row="3" Classes="toast" Classes.open="{Binding HasToast}"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16" Padding="14,12" ZIndex="2"
+                IsHitTestVisible="False" CornerRadius="{StaticResource Radius}"
+                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                BoxShadow="{StaticResource CardShadow}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Image Source="/Assets/app_icon.png" Width="32" Height="32" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                <TextBlock Classes="label" Text="{Binding ToastMessage}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
         </Border>
     </Grid>
 </Window>
