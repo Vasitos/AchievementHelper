@@ -67,35 +67,76 @@ public static class SteamApiParser
         if (string.IsNullOrWhiteSpace(xml))
             return result;
 
-        var doc = ParseXmlSanitized(xml);
-        var error = doc.Root?.Element("error")?.Value;
-        if (!string.IsNullOrWhiteSpace(error))
-            throw new SteamDataException($"Steam devolvió un error al leer tu biblioteca: {error}");
-
-        var games = doc.Root?.Element("games")?.Elements("game");
-        if (games is null)
-            return result;
-
-        foreach (var g in games)
+        try
         {
-            if (!int.TryParse(g.Element("appID")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int appId))
-                continue;
+            var doc = ParseXmlSanitized(xml);
+            var error = doc.Root?.Element("error")?.Value;
+            if (!string.IsNullOrWhiteSpace(error))
+                throw new SteamDataException($"Steam devolvió un error al leer tu biblioteca: {error}");
 
-            var name = g.Element("name")?.Value?.Trim();
-            if (string.IsNullOrWhiteSpace(name))
-                name = $"App {appId}";
+            var games = doc.Root?.Element("games")?.Elements("game");
+            if (games is null)
+                return result;
 
-            int minutes = 0;
-            var hoursStr = g.Element("hoursOnRecord")?.Value?.Replace(",", string.Empty).Trim();
-            if (double.TryParse(hoursStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double hours))
-                minutes = (int)Math.Round(hours * 60.0);
-
-            result.Add(new SteamGame
+            foreach (var g in games)
             {
-                AppId = appId,
-                Name = name,
-                PlaytimeMinutes = minutes
-            });
+                if (!int.TryParse(g.Element("appID")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int appId))
+                    continue;
+
+                var name = g.Element("name")?.Value?.Trim();
+                if (string.IsNullOrWhiteSpace(name))
+                    name = $"App {appId}";
+
+                int minutes = 0;
+                var hoursStr = g.Element("hoursOnRecord")?.Value?.Replace(",", string.Empty).Trim();
+                if (double.TryParse(hoursStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double hours))
+                    minutes = (int)Math.Round(hours * 60.0);
+
+                result.Add(new SteamGame
+                {
+                    AppId = appId,
+                    Name = name,
+                    PlaytimeMinutes = minutes
+                });
+            }
+        }
+        catch (SteamDataException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Fallback regex extraction if Steam returns malformed XML outside CDATA
+            foreach (Match m in Regex.Matches(xml, @"<game>(?<body>.*?)</game>", RegexOptions.Singleline | RegexOptions.IgnoreCase))
+            {
+                var body = m.Groups["body"].Value;
+                var idMatch = Regex.Match(body, @"<appID>\s*(\d+)\s*</appID>", RegexOptions.IgnoreCase);
+                if (!idMatch.Success || !int.TryParse(idMatch.Groups[1].Value, out int appId))
+                    continue;
+
+                var nameMatch = Regex.Match(body, @"<name>\s*(?:<!\[CDATA\[(?<cdata>.*?)\]\]>|(?<plain>.*?))\s*</name>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                var name = nameMatch.Success
+                    ? System.Net.WebUtility.HtmlDecode((nameMatch.Groups["cdata"].Success ? nameMatch.Groups["cdata"].Value : nameMatch.Groups["plain"].Value).Trim())
+                    : $"App {appId}";
+                if (string.IsNullOrWhiteSpace(name))
+                    name = $"App {appId}";
+
+                int minutes = 0;
+                var hrsMatch = Regex.Match(body, @"<hoursOnRecord>\s*([^<]+)\s*</hoursOnRecord>", RegexOptions.IgnoreCase);
+                if (hrsMatch.Success)
+                {
+                    var hoursStr = hrsMatch.Groups[1].Value.Replace(",", string.Empty).Trim();
+                    if (double.TryParse(hoursStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double hours))
+                        minutes = (int)Math.Round(hours * 60.0);
+                }
+
+                result.Add(new SteamGame
+                {
+                    AppId = appId,
+                    Name = name,
+                    PlaytimeMinutes = minutes
+                });
+            }
         }
 
         return result
@@ -327,7 +368,23 @@ public static class SteamApiParser
         if (string.IsNullOrWhiteSpace(statsXmlEs))
             throw new SteamDataException("Steam devolvió una respuesta vacía al consultar las estadísticas.");
 
-        var docEs = ParseXmlSanitized(statsXmlEs);
+        if (statsXmlEs.Contains("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) ||
+            statsXmlEs.Contains("<html", StringComparison.OrdinalIgnoreCase) ||
+            !statsXmlEs.Contains("<playerstats", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SteamDataException("Este juego no tiene logros registrados en Steam o sus estadísticas no están disponibles.");
+        }
+
+        XDocument docEs;
+        try
+        {
+            docEs = ParseXmlSanitized(statsXmlEs);
+        }
+        catch (System.Xml.XmlException)
+        {
+            throw new SteamDataException("Este juego no tiene logros disponibles en Steam o devolvió un formato no válido.");
+        }
+
         var root = docEs.Root;
         if (root is null)
             throw new SteamDataException("No se pudo leer el XML de logros de Steam.");
@@ -475,11 +532,16 @@ public static class SteamApiParser
 
     public static XDocument ParseXmlSanitized(string xml)
     {
-        // Valve's ?xml=1 endpoints occasionally emit unescaped '&' in game or achievement names.
-        var sanitized = Regex.Replace(
-            xml,
+        // Strip invalid XML 1.0 control chars, escape bare '&', and escape bare '<' not starting a tag/comment/CDATA.
+        var noCtrl = Regex.Replace(xml, @"[\x00-\x08\x0B\x0C\x0E-\x1F]", string.Empty);
+        var escapedAmp = Regex.Replace(
+            noCtrl,
             @"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)",
             "&amp;");
+        var sanitized = Regex.Replace(
+            escapedAmp,
+            @"<(?!/?[A-Za-z_:]|!\[CDATA\[|!--|\?)",
+            "&lt;");
         return XDocument.Parse(sanitized);
     }
 

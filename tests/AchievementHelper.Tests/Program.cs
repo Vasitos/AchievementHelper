@@ -339,12 +339,12 @@ RunTest("SteamApiParser sanitizes unescaped ampersands in Steam Community XML", 
     const string gamesXml = """
     <gamesList>
       <games>
-        <game><appID>123</appID><name>Mages & Monsters</name><hoursOnRecord>2.0</hoursOnRecord></game>
+        <game><appID>123</appID><name>Mages & Monsters <1 <3</name><hoursOnRecord>2.0</hoursOnRecord></game>
       </games>
     </gamesList>
     """;
     var games = SteamApiParser.ParseOwnedGamesXml(gamesXml);
-    Assert(games.Count == 1 && games[0].Name == "Mages & Monsters", "Unescaped & in game XML failed");
+    Assert(games.Count == 1 && games[0].Name == "Mages & Monsters <1 <3", "Unescaped & or < in game XML failed");
 
     const string achXml = """
     <playerstats>
@@ -360,6 +360,17 @@ RunTest("SteamApiParser sanitizes unescaped ampersands in Steam Community XML", 
     """;
     var achs = SteamApiParser.ParseAchievementsFromCommunityXml(achXml);
     Assert(achs.Count == 1 && achs[0].DisplayName == "Rock & Roll", "Unescaped & in achievement XML failed");
+
+    bool threwFriendlyNoStats = false;
+    try
+    {
+        SteamApiParser.ParseAchievementsFromCommunityXml("<!DOCTYPE html><html><body>No stats</body></html>");
+    }
+    catch (SteamDataException ex)
+    {
+        threwFriendlyNoStats = ex.Message.Contains("no tiene logros", StringComparison.OrdinalIgnoreCase);
+    }
+    Assert(threwFriendlyNoStats, "Expected friendly SteamDataException when Steam returns HTML for game without achievements");
 });
 
 Console.WriteLine();

@@ -247,4 +247,21 @@ public sealed class SettingsService
 
     public static string BuildCacheKey(int appId, string achievementApiName) =>
         $"{appId}:{achievementApiName.Trim()}";
+
+    public async Task ClearAllDataAsync(CancellationToken ct = default)
+    {
+        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
 }

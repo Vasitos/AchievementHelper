@@ -188,12 +188,17 @@
                             </StackPanel>
                         </Grid>
 
-                        <Button Grid.Column="4"
-                                Content="Guardar IA"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                VerticalAlignment="Bottom"
-                                Padding="14,7"
-                                Command="{Binding SaveAiSettingsCommand}" />
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Bottom">
+                            <Button Content="Guardar IA"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="14,7" Margin="0,0,8,0"
+                                    Command="{Binding SaveAiSettingsCommand}" />
+                            <Button Content="🗑 Limpiar datos"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    ToolTip="Borrar perfil, API Keys y caché guardados en este PC"
+                                    Padding="12,7"
+                                    Command="{Binding ClearAllDataCommand}" />
+                        </StackPanel>
                     </Grid>
                 </Border>
             </StackPanel>
