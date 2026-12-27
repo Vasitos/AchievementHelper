@@ -71,7 +71,18 @@ jobs:
           $log = "$env:LOCALAPPDATA\AchievementHelper\crash.log"
           if (Test-Path $log) { Get-Content $log }
           if ($app.HasExited) { throw "App closed on startup with code $($app.ExitCode)" }
+          # An update waits for the open app to close, replaces it and opens the new one.
+          $portable = Resolve-Path dist/AchievementHelper-Portable-x64.exe
+          $update = Start-Process $portable "--install-update `"$exe`" $($app.Id) restart" -PassThru
+          $null = $update.Handle
+          Start-Sleep 3
+          if ($update.HasExited) { throw 'The update did not wait for the open app' }
           Stop-Process -Id $app.Id
+          if (-not $update.WaitForExit(60000) -or $update.ExitCode -ne 0) { throw "The update failed with code $($update.ExitCode)" }
+          Start-Sleep 10
+          $new = Get-Process | Where-Object Path -eq $exe
+          if (-not $new -or (Test-Path "$exe.new")) { throw 'The updated app did not open' }
+          $new | Stop-Process
           if (Test-Path $log) { throw 'App logged an error on startup' }
 
       - uses: actions/upload-artifact@v7

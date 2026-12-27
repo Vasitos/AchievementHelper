@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using AchievementHelper.Localization;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
@@ -9,12 +10,14 @@ namespace AchievementHelper.Services.Platform;
 /// <summary>
 /// Desktop actions for Windows and Linux. Avalonia and .NET already pick the native mechanism of each system.
 /// </summary>
-public sealed class AvaloniaDesktopInteraction(TopLevel topLevel) : IDesktopInteraction
+public sealed class AvaloniaDesktopInteraction(Window topLevel) : IDesktopInteraction
 {
     // .NET uses the shell on Windows and xdg-open on Linux.
     public void OpenUri(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
 
     public Task CopyTextAsync(string text) => topLevel.Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
+
+    public void Close() => topLevel.Close();
 
     public async Task<string?> SaveTextAsync(string title, string suggestedFileName, string content)
     {
@@ -27,7 +30,7 @@ public sealed class AvaloniaDesktopInteraction(TopLevel topLevel) : IDesktopInte
             FileTypeChoices =
             [
                 new FilePickerFileType("Markdown (*.md)") { Patterns = ["*.md"] },
-                new FilePickerFileType("Texto (*.txt)") { Patterns = ["*.txt"] }
+                new FilePickerFileType(L.T("Texto (*.txt)")) { Patterns = ["*.txt"] }
             ]
         });
         if (file is null)

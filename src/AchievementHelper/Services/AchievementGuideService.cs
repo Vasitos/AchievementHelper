@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.Http;
 using System.Text;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
@@ -23,7 +24,8 @@ public sealed class AchievementGuideService
     {
         _steamService = steamService;
         _settingsService = settingsService;
-        _aiSummarizer = new AiGuideSummarizer(steamService.Http);
+        // Models take longer than Steam to answer, above all the free and the local ones.
+        _aiSummarizer = new AiGuideSummarizer(new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
     }
 
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
@@ -36,7 +38,7 @@ public sealed class AchievementGuideService
         _persistedCache ??= await _settingsService.LoadGuidesCacheAsync(ct).ConfigureAwait(false);
 
         var cacheKey = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
-        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached))
+        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language)
             return cached;
 
         var candidateNames = BuildCandidateNames(achievement);
@@ -86,7 +88,7 @@ public sealed class AchievementGuideService
             var primaryName = achievement.HasDifferentEnglishName
                 ? achievement.DisplayNameEnglish
                 : achievement.DisplayName;
-            var query = $"\"{game.Name}\" \"{primaryName}\" achievement guide OR logro";
+            var query = $"\"{game.Name}\" \"{primaryName}\" achievement guide{(L.Language == L.English ? "" : $" OR {L.AchievementsSearchWord}")}";
             webSnippets = await SearchDuckDuckGoAsync(query, ct).ConfigureAwait(false);
         }
 
@@ -98,7 +100,7 @@ public sealed class AchievementGuideService
         {
             foreach (var ex in topExcerpts)
             {
-                summaryBuilder.AppendLine($"📘 Guía de Steam: «{ex.GuideTitle}» — {ex.SectionTitle}");
+                summaryBuilder.AppendLine(L.T("📘 Guía de Steam: «{0}» — {1}", ex.GuideTitle, ex.SectionTitle));
                 summaryBuilder.AppendLine(ex.ExcerptText);
                 summaryBuilder.AppendLine();
 
@@ -115,7 +117,7 @@ public sealed class AchievementGuideService
                 {
                     Title = $"{ex.GuideTitle} ({ex.SectionTitle})",
                     Url = ex.SourceUrl,
-                    SourceName = "Guía de Steam Community",
+                    SourceName = L.T("Guía de Steam Community"),
                     IsDirectReference = true
                 });
             }
@@ -136,7 +138,7 @@ public sealed class AchievementGuideService
                 {
                     Title = web.Title,
                     Url = web.Url,
-                    SourceName = string.IsNullOrWhiteSpace(web.Domain) ? "Búsqueda Web / Wiki" : web.Domain,
+                    SourceName = string.IsNullOrWhiteSpace(web.Domain) ? L.T("Búsqueda Web / Wiki") : web.Domain,
                     IsDirectReference = true
                 });
             }
@@ -146,9 +148,9 @@ public sealed class AchievementGuideService
         if (!hasExtracted)
         {
             summaryBuilder.AppendLine(
-                "No se pudo extraer un fragmento directo automático para este logro (puede ser un logro muy nuevo o estar en una guía con formato de imagen).");
+                L.T("No se pudo extraer un fragmento directo automático para este logro (puede ser un logro muy nuevo o estar en una guía con formato de imagen)."));
             summaryBuilder.AppendLine(
-                "Usa los enlaces directos de abajo para abrir las guías de Steam, wikis o videoguías en tu navegador.");
+                L.T("Usa los enlaces directos de abajo para abrir las guías de Steam, wikis o videoguías en tu navegador."));
         }
 
         var fallbackLinks = BuildFallbackLinks(game, achievement);
@@ -168,7 +170,7 @@ public sealed class AchievementGuideService
                     isAiEnhanced = true;
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
@@ -181,6 +183,7 @@ public sealed class AchievementGuideService
         var result = new AchievementGuide
         {
             AchievementApiName = achievement.ApiName,
+            Language = L.Language,
             SummaryText = finalSummary,
             Sources = sources,
             FallbackSearchLinks = fallbackLinks,
@@ -213,7 +216,7 @@ public sealed class AchievementGuideService
 
             var urls = new[]
             {
-                $"https://steamcommunity.com/app/{appId}/guides/?searchText=logros&browsesort=toprated",
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsesort=toprated",
                 $"https://steamcommunity.com/app/{appId}/guides/?browsesort=toprated&requiredtags%5B%5D=Achievements"
             };
 
@@ -286,7 +289,7 @@ public sealed class AchievementGuideService
         {
             var url = $"https://html.duckduckgo.com/html/?q={Uri.EscapeDataString(query)}";
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
-            req.Headers.AcceptLanguage.ParseAdd("es-ES,es;q=0.9,en;q=0.8");
+            req.Headers.AcceptLanguage.ParseAdd(L.Language == L.English ? "en" : $"{L.Language},en;q=0.8");
             using var resp = await _steamService.Http.SendAsync(req, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
                 return new List<WebSearchResultItem>();
@@ -323,28 +326,28 @@ public sealed class AchievementGuideService
         {
             new()
             {
-                Title = "Buscar en Guías de Steam Community",
+                Title = L.T("Buscar en Guías de Steam Community"),
                 Url = $"https://steamcommunity.com/app/{game.AppId}/guides/?searchText={Uri.EscapeDataString(achievement.DisplayName)}",
                 SourceName = "Steam Guides",
                 IsDirectReference = false
             },
             new()
             {
-                Title = "Buscar guía en TrueSteamAchievements / Web",
+                Title = L.T("Buscar guía en TrueSteamAchievements / Web"),
                 Url = $"https://duckduckgo.com/?q={Uri.EscapeDataString($"\"{game.Name}\" \"{searchName}\" achievement guide")}",
-                SourceName = "Búsqueda Web",
+                SourceName = L.T("Búsqueda Web"),
                 IsDirectReference = false
             },
             new()
             {
-                Title = "Ver logros y guías en SteamHunters",
+                Title = L.T("Ver logros y guías en SteamHunters"),
                 Url = $"https://steamhunters.com/apps/{game.AppId}/achievements",
                 SourceName = "SteamHunters",
                 IsDirectReference = false
             },
             new()
             {
-                Title = "Buscar videoguía en YouTube",
+                Title = L.T("Buscar videoguía en YouTube"),
                 Url = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString($"{game.Name} {searchName} achievement guide")}",
                 SourceName = "YouTube",
                 IsDirectReference = false

@@ -6,6 +6,8 @@ namespace AchievementHelper.Models;
 public sealed class AchievementGuide
 {
     public string AchievementApiName { get; init; } = string.Empty;
+    /// <summary>Language of the app when it was made. Guides saved before the app had languages are in Spanish.</summary>
+    public string Language { get; init; } = "es";
     public string SummaryText { get; init; } = string.Empty;
     public string? RevealedDescription { get; init; }
     public List<GuideSourceLink> Sources { get; init; } = new();

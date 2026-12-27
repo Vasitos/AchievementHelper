@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
@@ -45,7 +46,7 @@ public sealed class SteamService
     {
         var parsed = SteamIdentityResolver.ParseProfileInput(profileInput);
         if (parsed.Kind == SteamInputKind.Invalid)
-            throw new SteamDataException("Introduce un SteamID64 válido, un enlace de perfil de Steam o un nombre personalizado (Vanity ID).");
+            throw new SteamDataException(L.T("Introduce un SteamID64 válido, un enlace de perfil de Steam o un nombre personalizado (Vanity ID)."));
 
         if (parsed.Kind == SteamInputKind.SteamId64)
             return parsed.Value;
@@ -76,7 +77,7 @@ public sealed class SteamService
         var xml = await Http.GetStringAsync(xmlUrl, ct).ConfigureAwait(false);
         var resolved = SteamIdentityResolver.ExtractSteamId64FromProfileXml(xml);
         if (string.IsNullOrWhiteSpace(resolved))
-            throw new SteamDataException($"No se encontró ningún perfil de Steam con '{parsed.Value}'. Prueba pegando la URL completa o tu SteamID64 de 17 dígitos.");
+            throw new SteamDataException(L.T("No se encontró ningún perfil de Steam con '{0}'. Prueba pegando la URL completa o tu SteamID64 de 17 dígitos.", parsed.Value));
 
         return resolved;
     }
@@ -117,7 +118,7 @@ public sealed class SteamService
             var request = JsonSerializer.Serialize(new
             {
                 ids = chunk.Select(appid => new { appid }),
-                context = new { language = "spanish", country_code = "US" },
+                context = new { language = L.SteamLanguage, country_code = "US" },
                 data_request = new { }
             });
             var json = await TryGetStringAsync($"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={Uri.EscapeDataString(request)}", ct).ConfigureAwait(false);
@@ -136,15 +137,15 @@ public sealed class SteamService
         var trimmed = query.Trim();
         if (int.TryParse(trimmed, out int appId) && appId > 0)
         {
-            var detailsUrl = $"https://store.steampowered.com/api/appdetails?appids={appId}&l=spanish";
+            var detailsUrl = $"https://store.steampowered.com/api/appdetails?appids={appId}&l={L.SteamLanguage}";
             var detailsJson = await Http.GetStringAsync(detailsUrl, ct).ConfigureAwait(false);
             var exactGame = SteamApiParser.ParseAppDetailsGame(detailsJson, appId);
             return exactGame is not null
                 ? new List<SteamGame> { exactGame }
-                : new List<SteamGame> { new SteamGame { AppId = appId, Name = $"Juego Steam #{appId}" } };
+                : new List<SteamGame> { new SteamGame { AppId = appId, Name = L.T("Juego Steam #{0}", appId) } };
         }
 
-        var searchUrl = $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(trimmed)}&l=spanish&cc=US";
+        var searchUrl = $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(trimmed)}&l={L.SteamLanguage}&cc=US";
         var json = await Http.GetStringAsync(searchUrl, ct).ConfigureAwait(false);
         return SteamApiParser.ParseStoreSearchJson(json);
     }
@@ -162,8 +163,8 @@ public sealed class SteamService
             try
             {
                 var key = Uri.EscapeDataString(apiKey.Trim());
-                var playerUrl = $"https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key={key}&steamid={Uri.EscapeDataString(steamId64)}&appid={appId}&l=spanish";
-                var schemaEsUrl = $"https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?key={key}&appid={appId}&l=spanish";
+                var playerUrl = $"https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/?key={key}&steamid={Uri.EscapeDataString(steamId64)}&appid={appId}&l={L.SteamLanguage}";
+                var schemaEsUrl = $"https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?key={key}&appid={appId}&l={L.SteamLanguage}";
                 var schemaEnUrl = $"https://api.steampowered.com/ISteamUserStats/GetSchemaForGame/v2/?key={key}&appid={appId}&l=english";
 
                 var playerTask = Http.GetStringAsync(playerUrl, ct);
@@ -194,7 +195,7 @@ public sealed class SteamService
             }
         }
 
-        var xmlEsUrl = $"https://steamcommunity.com/profiles/{Uri.EscapeDataString(steamId64)}/stats/{appId}/?xml=1&l=spanish";
+        var xmlEsUrl = $"https://steamcommunity.com/profiles/{Uri.EscapeDataString(steamId64)}/stats/{appId}/?xml=1&l={L.SteamLanguage}";
         var xmlEnUrl = $"https://steamcommunity.com/profiles/{Uri.EscapeDataString(steamId64)}/stats/{appId}/?xml=1&l=english";
 
         var xmlEsTask = Http.GetStringAsync(xmlEsUrl, ct);

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for AI coding agents and contributors. The app is in Spanish. The website is in Spanish, English and Japanese.
+Guide for AI coding agents and contributors. The app and the website are in Spanish, English and Japanese.
 
 ## Project
 
@@ -17,13 +17,15 @@ Guide for AI coding agents and contributors. The app is in Spanish. The website 
   - `Services/SteamApiParser.cs`, `SteamGuideHtmlParser.cs`, `WebSearchHtmlParser.cs`: pure parsers, no network.
   - `Services/LocalSteamLibraryService.cs`, `SteamStatsFileParser.cs`: accounts, games and achievements from the Steam client files. Used when Steam gives nothing online (no key, private profile).
   - `Services/AchievementGuideService.cs`: builds a guide from Steam Community guides and web results.
-  - `Services/AiGuideSummarizer.cs`: optional Gemini or Ollama summary.
+  - `Services/AiGuideSummarizer.cs`: optional Gemini, OpenRouter or Ollama summary.
   - `Services/SettingsService.cs`: settings, caches and notes, in the folder given by `AppPaths`.
   - `Services/Platform/`: everything that depends on the system. `PlatformServices` picks the Windows or Linux adapters.
     - `ISecretProtector`: DPAPI on Windows; AES-GCM on Linux, with its key in the libsecret keyring or a `0600` file.
     - `ISteamLocator`: registry on Windows; distribution, Flatpak and Snap folders on Linux.
     - `IDesktopInteraction`: links, clipboard and save dialog.
   - `Services/UpdateCheckerService.cs`: compares the built version with the latest GitHub release.
+  - `Services/AppUpdater.cs`: downloads a release, checks its SHA-256 and replaces the program when the app closes. The new version does the copy, started with `--install-update`.
+  - `Localization/`: `L` picks the language; `Translations.cs` has the English and Japanese texts.
   - `Controls/`: Markdown and remote picture attached properties, and the `Icon` control.
   - `Themes/`: `SteamDarkTheme.axaml` has colors, sizes and control themes; `SteamDarkStyles.axaml` has the text, surface and badge classes, and the rules for narrow windows; `Icons.axaml` has the line icons.
 - `tests/AchievementHelper.Tests/Program.cs`: console test runner, with the views on `Avalonia.Headless`. No test framework.
@@ -37,11 +39,13 @@ Guide for AI coding agents and contributors. The app is in Spanish. The website 
 - Every guide keeps the links to its sources, including AI summaries.
 - Never store or log an API key in plain text. Go through `ISecretProtector`.
 - Steam XML and HTML are untrusted and often malformed. Keep parsing in the parser classes and add a test for each new case.
+- The updater accepts only downloads of this repository with a published hash. Each system has one program file: a release that needs more files breaks the update.
 - Never change `AppId` in `installer.iss`. Windows uses it to recognise an existing install.
 - Asset names in `.releaserc.json` carry no version, because the website and README link to `releases/latest/download/<name>`. Rename them in every place at once; `scripts/check-web.mjs` checks the website.
 
 - Do not check the operating system in ViewModels, views or business services. Add an adapter in `Services/Platform/`.
 - In the app's views, use the classes and resources in `Themes/` instead of font sizes, paddings or colors on each control. Use `ctrl:Icon.Data` for icons, never emoji. Give every control without visible text an `AutomationProperties.Name`.
+- Write app texts in Spanish inside `L.T("...")` or `{l:T '...'}` and add them to `Translations.cs`; a test fails if one is missing. Options that the code compares or saves stay in Spanish and are translated only when shown.
 - Avalonia is the only NuGet dependency. Do not add others without asking.
 
 ## Verify

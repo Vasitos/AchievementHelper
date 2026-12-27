@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
@@ -45,7 +46,7 @@ public static class SteamStatsFileParser
                 var hidden = Number(display, "hidden") == 1;
                 var unlockTime = Number(times, bit);
                 var english = Text(display, "name", "english");
-                var name = FirstText(Text(display, "name", "spanish"), Text(display, "name", "latam"), english, apiName);
+                var name = FirstText(Text(display, "name", L.SteamLanguage), Latam(display, "name"), english, apiName);
                 items.Add(new AchievementItem
                 {
                     ApiName = apiName,
@@ -54,7 +55,7 @@ public static class SteamStatsFileParser
                     // Steam also keeps the text of secret achievements. The other sources never show it before unlocking.
                     Description = hidden && !unlocked
                         ? string.Empty
-                        : FirstText(Text(display, "desc", "spanish"), Text(display, "desc", "latam"), Text(display, "desc", "english")),
+                        : FirstText(Text(display, "desc", L.SteamLanguage), Latam(display, "desc"), Text(display, "desc", "english")),
                     IsHidden = hidden,
                     IsUnlocked = unlocked,
                     UnlockTime = unlocked && unlockTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(unlockTime) : null,
@@ -134,6 +135,9 @@ public static class SteamStatsFileParser
             Dictionary<string, object> languages => (languages.GetValueOrDefault(language) as string)?.Trim() ?? string.Empty,
             _ => string.Empty
         };
+
+    private static string Latam(Dictionary<string, object>? display, string key) =>
+        L.Language == L.Spanish ? Text(display, key, "latam") : string.Empty;
 
     private static string FirstText(params string[] texts) => texts.FirstOrDefault(t => t.Length > 0) ?? string.Empty;
 

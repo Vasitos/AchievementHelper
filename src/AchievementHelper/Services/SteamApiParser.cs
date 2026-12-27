@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
@@ -72,7 +73,7 @@ public static class SteamApiParser
             var doc = ParseXmlSanitized(xml);
             var error = doc.Root?.Element("error")?.Value;
             if (!string.IsNullOrWhiteSpace(error))
-                throw new SteamDataException($"Steam devolvió un error al leer tu biblioteca: {error}");
+                throw new SteamDataException(L.T("Steam devolvió un error al leer tu biblioteca: {0}", error));
 
             var games = doc.Root?.Element("games")?.Elements("game");
             if (games is null)
@@ -329,16 +330,16 @@ public static class SteamApiParser
     {
         using var playerDoc = JsonDocument.Parse(playerAchievementsJson);
         if (!playerDoc.RootElement.TryGetProperty("playerstats", out var statsEl))
-            throw new SteamDataException("Respuesta inesperada de Steam al consultar los logros.");
+            throw new SteamDataException(L.T("Respuesta inesperada de Steam al consultar los logros."));
 
         if (statsEl.TryGetProperty("success", out var successEl) && !successEl.GetBoolean())
         {
-            var err = statsEl.TryGetProperty("error", out var errEl) ? errEl.GetString() : "Error desconocido";
+            var err = statsEl.TryGetProperty("error", out var errEl) ? errEl.GetString() : L.T("Error desconocido");
             throw new SteamDataException(MapSteamApiError(err));
         }
 
         if (!statsEl.TryGetProperty("achievements", out var achievementsEl) || achievementsEl.ValueKind != JsonValueKind.Array)
-            throw new SteamDataException("Este juego no tiene logros registrados en Steam o no hay datos disponibles.");
+            throw new SteamDataException(L.T("Este juego no tiene logros registrados en Steam o no hay datos disponibles."));
 
         var schemaEs = ParseSchemaAchievements(schemaEsJson);
         var schemaEn = ParseSchemaAchievements(schemaEnJson);
@@ -395,13 +396,13 @@ public static class SteamApiParser
         IReadOnlyDictionary<string, double>? globalPercentages = null)
     {
         if (string.IsNullOrWhiteSpace(statsXmlEs))
-            throw new SteamDataException("Steam devolvió una respuesta vacía al consultar las estadísticas.");
+            throw new SteamDataException(L.T("Steam devolvió una respuesta vacía al consultar las estadísticas."));
 
         if (statsXmlEs.Contains("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) ||
             statsXmlEs.Contains("<html", StringComparison.OrdinalIgnoreCase) ||
             !statsXmlEs.Contains("<playerstats", StringComparison.OrdinalIgnoreCase))
         {
-            throw new SteamDataException("Este juego no tiene logros registrados en Steam o sus estadísticas no están disponibles.");
+            throw new SteamDataException(L.T("Este juego no tiene logros registrados en Steam o sus estadísticas no están disponibles."));
         }
 
         XDocument docEs;
@@ -411,12 +412,12 @@ public static class SteamApiParser
         }
         catch (System.Xml.XmlException)
         {
-            throw new SteamDataException("Este juego no tiene logros disponibles en Steam o devolvió un formato no válido.");
+            throw new SteamDataException(L.T("Este juego no tiene logros disponibles en Steam o devolvió un formato no válido."));
         }
 
         var root = docEs.Root;
         if (root is null)
-            throw new SteamDataException("No se pudo leer el XML de logros de Steam.");
+            throw new SteamDataException(L.T("No se pudo leer el XML de logros de Steam."));
 
         var error = root.Element("error")?.Value?.Trim();
         if (!string.IsNullOrWhiteSpace(error))
@@ -424,7 +425,7 @@ public static class SteamApiParser
 
         var privacy = root.Element("privacyState")?.Value?.Trim();
         if (!string.IsNullOrWhiteSpace(privacy) && !privacy.Equals("public", StringComparison.OrdinalIgnoreCase))
-            throw new SteamDataException("Tu perfil o detalles de juego en Steam son privados. Configúralos como Públicos en Privacidad de Steam o usa una Steam Web API Key.");
+            throw new SteamDataException(L.T("Tu perfil o detalles de juego en Steam son privados. Configúralos como Públicos en Privacidad de Steam o usa una Steam Web API Key."));
 
         var enLookup = new Dictionary<string, (string Name, string Description)>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(statsXmlEn))
@@ -453,7 +454,7 @@ public static class SteamApiParser
 
         var achNodes = root.Element("achievements")?.Elements("achievement").ToList() ?? new List<XElement>();
         if (achNodes.Count == 0)
-            throw new SteamDataException("Este juego no tiene logros o el perfil no permite ver estadísticas de este juego.");
+            throw new SteamDataException(L.T("Este juego no tiene logros o el perfil no permite ver estadísticas de este juego."));
 
         var items = new List<AchievementItem>();
         foreach (var node in achNodes)
@@ -543,20 +544,20 @@ public static class SteamApiParser
     private static string MapSteamApiError(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
-            return "Error al consultar los logros en Steam.";
+            return L.T("Error al consultar los logros en Steam.");
 
         if (raw.Contains("not public", StringComparison.OrdinalIgnoreCase) ||
             raw.Contains("private", StringComparison.OrdinalIgnoreCase))
         {
-            return "El perfil o los 'Detalles de juegos' de Steam están en privado. En Steam -> Editar perfil -> Configuración de privacidad, pon 'Detalles de los juegos' en Público.";
+            return L.T("El perfil o los 'Detalles de juegos' de Steam están en privado. En Steam -> Editar perfil -> Configuración de privacidad, pon 'Detalles de los juegos' en Público.");
         }
 
         if (raw.Contains("no stats", StringComparison.OrdinalIgnoreCase))
         {
-            return "Este juego no tiene logros o estadísticas disponibles en Steam.";
+            return L.T("Este juego no tiene logros o estadísticas disponibles en Steam.");
         }
 
-        return $"Steam informó: {raw}";
+        return L.T("Steam informó: {0}", raw);
     }
 
     public static XDocument ParseXmlSanitized(string xml)

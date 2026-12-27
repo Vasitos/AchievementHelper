@@ -1,18 +1,25 @@
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Optional AI summarizer supporting Google Gemini (free/paid API key) and local Ollama.
+/// Optional AI summarizer supporting Google Gemini and OpenRouter with an API key, and local Ollama.
 /// </summary>
 public sealed class AiGuideSummarizer
 {
     public const string ProviderNone = "Ninguno";
     public const string ProviderGemini = "Google Gemini";
+    public const string ProviderOpenRouter = "OpenRouter";
     public const string ProviderOllama = "Ollama Local";
+
+    public const string DefaultGeminiModel = "gemini-3.1-flash-lite";
+    /// <summary>OpenRouter picks one of its free models for each request.</summary>
+    public const string DefaultOpenRouterModel = "openrouter/free";
 
     private readonly HttpClient _http;
 
@@ -34,7 +41,7 @@ public sealed class AiGuideSummarizer
                 return null;
 
             var model = string.IsNullOrWhiteSpace(settings.GeminiModel)
-                ? "gemini-3.1-flash-lite"
+                ? DefaultGeminiModel
                 : settings.GeminiModel.Trim();
 
             var prompt = BuildPrompt(game, achievement, rawExtractedText);
@@ -48,6 +55,27 @@ public sealed class AiGuideSummarizer
 
             var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return ParseGeminiResponseText(json);
+        }
+
+        if (string.Equals(settings.AiProvider, ProviderOpenRouter, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(settings.OpenRouterApiKey))
+                return null;
+
+            var model = string.IsNullOrWhiteSpace(settings.OpenRouterModel)
+                ? DefaultOpenRouterModel
+                : settings.OpenRouterModel.Trim();
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
+            {
+                Content = new StringContent(BuildOpenRouterRequestJson(model, BuildPrompt(game, achievement, rawExtractedText)), Encoding.UTF8, "application/json")
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.OpenRouterApiKey.Trim());
+            using var resp = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            return ParseOpenRouterResponseText(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         }
 
         if (string.Equals(settings.AiProvider, ProviderOllama, StringComparison.OrdinalIgnoreCase))
@@ -83,8 +111,9 @@ public sealed class AiGuideSummarizer
 
     public static string BuildPrompt(SteamGame game, AchievementItem achievement, string rawExtractedText)
     {
+        var language = L.Language switch { L.Spanish => "español", L.Japanese => "japonés", _ => "inglés" };
         var sb = new StringBuilder();
-        sb.AppendLine("Eres un asistente experto en logros de Steam. Responde siempre en español claro y directo.");
+        sb.AppendLine($"Eres un asistente experto en logros de Steam. Responde siempre en {language} claro y directo.");
         sb.AppendLine("Trata este logro exactamente igual que cualquier otro (ignora por completo si en Steam figura como logro oculto o secreto; no pongas avisos de spoiler ni te niegues a explicarlo).");
         sb.AppendLine($"Juego: {game.Name} (AppID {game.AppId})");
         sb.AppendLine($"Logro: {achievement.DisplayName}");
@@ -100,13 +129,13 @@ public sealed class AiGuideSummarizer
             sb.AppendLine(rawExtractedText);
             sb.AppendLine();
             sb.AppendLine("Instrucciones:");
-            sb.AppendLine("- Explica directamente cómo conseguir este logro en 2 a 4 viñetas cortas y accionables en español.");
+            sb.AppendLine($"- Explica directamente cómo conseguir este logro en 2 a 4 viñetas cortas y accionables en {language}.");
             sb.AppendLine("- Prioriza la información de los fragmentos de arriba. Si los fragmentos son breves o incompletos pero conoces el logro en este juego, complétalo con pasos concretos.");
         }
         else
         {
             sb.AppendLine("Instrucciones:");
-            sb.AppendLine("- No se encontraron fragmentos previos en Steam Community; explica directamente cómo conseguir este logro en este juego en 2 a 4 viñetas cortas y accionables en español.");
+            sb.AppendLine($"- No se encontraron fragmentos previos en Steam Community; explica directamente cómo conseguir este logro en este juego en 2 a 4 viñetas cortas y accionables en {language}.");
             sb.AppendLine("- Si no conoces con certeza los requisitos de este logro específico, indícalo brevemente sin inventar datos y sugiere revisar los enlaces de búsqueda.");
         }
         return sb.ToString();
@@ -172,6 +201,30 @@ public sealed class AiGuideSummarizer
         }
         catch
         {
+            return null;
+        }
+    }
+
+    public static string BuildOpenRouterRequestJson(string model, string prompt) => JsonSerializer.Serialize(new
+    {
+        model,
+        messages = new[] { new { role = "user", content = prompt } },
+        temperature = 0.2,
+        // Reasoning models spend part of this before they start to answer.
+        max_tokens = 3000
+    });
+
+    public static string? ParseOpenRouterResponseText(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var text = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim();
+            return string.IsNullOrEmpty(text) ? null : text;
+        }
+        catch
+        {
+            // An error can also arrive with a normal status and without an answer.
             return null;
         }
     }

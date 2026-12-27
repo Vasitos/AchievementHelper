@@ -1,3 +1,4 @@
+using AchievementHelper.Localization;
 using AchievementHelper.Services;
 using AchievementHelper.Services.Platform;
 using AchievementHelper.ViewModels;
@@ -23,13 +24,43 @@ public sealed partial class App : Application
             Dispatcher.UIThread.UnhandledException += OnDispatcherUnhandledException;
 
             var platform = PlatformServices.Create();
-            var window = new MainWindow();
-            window.DataContext = new MainViewModel(
-                new SettingsService(secrets: platform.Secrets),
-                new SteamService(),
-                platform.SteamLocator,
-                new AvaloniaDesktopInteraction(window));
-            desktop.MainWindow = window;
+            var settings = new SettingsService(secrets: platform.Secrets);
+            var steam = new SteamService();
+            var updater = new AppUpdater(steam.Http, platform.UpdateAssetName, AppPaths.DataDirectory, Environment.ProcessPath, UpdateCheckerService.CurrentVersion);
+            updater.DeleteOldDownloads();
+            desktop.Exit += (_, _) =>
+            {
+                try
+                {
+                    updater.InstallOnExit();
+                }
+                catch (Exception ex)
+                {
+                    LogCrash(ex); // The app still closes, and the update is tried again next time.
+                }
+            };
+
+            L.Use(settings.ReadLanguage());
+            desktop.MainWindow = CreateWindow();
+
+            MainWindow CreateWindow()
+            {
+                var window = new MainWindow();
+                var viewModel = new MainViewModel(settings, steam, platform.SteamLocator, new AvaloniaDesktopInteraction(window), updater);
+                // The views read their texts once, so another language needs a new window.
+                viewModel.LanguageChanged += () =>
+                {
+                    L.Use(viewModel.Language);
+                    var next = CreateWindow();
+                    next.WindowStartupLocation = WindowStartupLocation.Manual;
+                    (next.Position, next.Width, next.Height, next.WindowState) = (window.Position, window.Width, window.Height, window.WindowState);
+                    desktop.MainWindow = next;
+                    next.Show();
+                    window.Close();
+                };
+                window.DataContext = viewModel;
+                return window;
+            }
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -49,7 +80,7 @@ public sealed partial class App : Application
             {
                 Margin = new Thickness(20),
                 TextWrapping = TextWrapping.Wrap,
-                Text = $"Ocurrió un error inesperado al iniciar o usar la aplicación:\n\n{e.Exception.Message}\n\nRevisa el registro en {CrashLogPath}"
+                Text = L.T("Ocurrió un error inesperado al iniciar o usar la aplicación:\n\n{0}\n\nRevisa el registro en {1}", e.Exception.Message, CrashLogPath)
             }
         }.Show();
     }

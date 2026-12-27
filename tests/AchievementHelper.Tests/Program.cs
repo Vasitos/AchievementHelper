@@ -1,7 +1,13 @@
+using System.Formats.Tar;
 using System.Globalization;
+using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using AchievementHelper;
 using AchievementHelper.Controls;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
 using AchievementHelper.Services.Platform;
@@ -13,6 +19,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
+L.Use("es"); // The computer that runs the tests can be in any language.
 int passed = 0;
 int failed = 0;
 
@@ -273,6 +280,12 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     var parsedOllama = AiGuideSummarizer.ParseOllamaResponseText(ollamaResp);
     Assert(parsedOllama is not null && parsedOllama.Contains("capitán", StringComparison.Ordinal), "Ollama response parse failed");
 
+    var routerReq = AiGuideSummarizer.BuildOpenRouterRequestJson("openrouter/free", "Resume este logro");
+    Assert(routerReq.Contains("\"model\":\"openrouter/free\"") && routerReq.Contains("\"content\":\"Resume este logro\""), "OpenRouter request failed");
+    Assert(AiGuideSummarizer.ParseOpenRouterResponseText("""{ "choices": [ { "message": { "content": " • Ve al templo. " } } ] }""") == "• Ve al templo.", "OpenRouter response parse failed");
+    foreach (var bad in new[] { """{ "error": { "code": 402, "message": "x" } }""", """{ "choices": [] }""", """{ "choices": [ { "message": { "content": null } } ] }""", "<html>" })
+        Assert(AiGuideSummarizer.ParseOpenRouterResponseText(bad) is null, $"'{bad}' has no answer");
+
     var hiddenPrompt = AiGuideSummarizer.BuildPrompt(
         new SteamGame { AppId = 1245620, Name = "ELDEN RING" },
         new AchievementItem { ApiName = "ACH_SECRET", DisplayName = "Señor del Círculo", DisplayNameEnglish = "Elden Lord", IsHidden = true, Description = "" },
@@ -340,9 +353,61 @@ RunTest("UpdateCheckerService detects newer GitHub release version", () =>
     var update = UpdateCheckerService.ParseLatestReleaseJson(json, "1.0.0");
     Assert(update is not null && update.LatestVersion == "v1.1.0", "Update detection failed");
     Assert(UpdateCheckerService.ParseLatestReleaseJson(json, "1.1.0") is null, "Same version should not trigger update");
+    const string withAssets = """
+    { "tag_name": "v1.1.0", "html_url": "https://example.com", "assets": [
+      { "name": "a.exe", "browser_download_url": "https://example.com/a.exe", "digest": "sha256:ABC" },
+      { "name": "b.exe", "browser_download_url": "https://example.com/b.exe", "digest": null },
+      { "name": "c.exe" } ] }
+    """;
+    var assets = UpdateCheckerService.ParseLatestReleaseJson(withAssets, "1.0.0")!.Assets!;
+    Assert(assets.Count == 1 && assets[0] == new AppUpdateAsset("a.exe", "https://example.com/a.exe", "ABC"), "Only downloads with a hash can be installed");
     var built = typeof(UpdateCheckerService).Assembly.GetName().Version!;
     Assert(Version.Parse(UpdateCheckerService.CurrentVersion) == new Version(built.Major, built.Minor, built.Build), "CurrentVersion must match the built version");
 });
+
+RunTest("AppUpdater downloads, checks and installs a new version", () => InTempDirectory(dir =>
+{
+    using var archive = new MemoryStream();
+    using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true))
+    using (var tar = new TarWriter(gzip))
+        tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "AchievementHelper") { DataStream = new MemoryStream("new"u8.ToArray()), Mode = (UnixFileMode)0b111_101_101 });
+
+    foreach (var (asset, content) in new[] { ("AchievementHelper-Portable-x64.exe", "new"u8.ToArray()), ("AchievementHelper-Linux-x64.tar.gz", archive.ToArray()) })
+    {
+        var data = Path.Combine(dir, asset);
+        var program = Path.Combine(dir, "program");
+        File.WriteAllText(program, "old");
+        var http = new HttpClient(new FixedAnswer(content));
+        AppUpdater Updater(string version) => new(http, asset, data, program, version);
+        AppUpdateInfo Update(string hash, string url = "https://github.com/Vasitos/AchievementHelper/releases/download/v2.0.0/x") => new("v2.0.0", "https://example.com", [new(asset, url, hash)]);
+        var good = Update(Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant());
+
+        Assert(Updater("1.0.0").CanInstall(good), "A valid update must be installable");
+        Assert(!Updater("0.0.0").CanInstall(good), "A development build must not replace itself");
+        Assert(!Updater("1.0.0").CanInstall(Update(good.Assets![0].Sha256, "https://example.com/x")), "Downloads must come from this repository");
+        Assert(!Updater("1.0.0").CanInstall(new AppUpdateInfo("v2.0.0", "https://example.com")), "A release without downloads cannot be installed");
+
+        try
+        {
+            Updater("1.0.0").DownloadAsync(Update(new string('0', 64))).GetAwaiter().GetResult();
+            Assert(false, "A wrong hash must be rejected");
+        }
+        catch (InvalidDataException) { }
+        Assert(!Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Any(), "A rejected download must be deleted");
+
+        Updater("1.0.0").DownloadAsync(good).GetAwaiter().GetResult();
+        var ready = Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Single();
+        AppUpdater.Install(ready, program, int.MaxValue, restart: false);
+        Assert(File.ReadAllText(program) == "new", "The program was not replaced");
+        if (!OperatingSystem.IsWindows() && asset.EndsWith(".gz"))
+            Assert(File.GetUnixFileMode(program).HasFlag(UnixFileMode.UserExecute), "The program must be executable");
+
+        Updater("1.0.0").DeleteOldDownloads();
+        Assert(File.Exists(ready), "A newer download must stay");
+        Updater("2.0.0").DeleteOldDownloads();
+        Assert(!File.Exists(ready), "An installed download must be deleted");
+    }
+}));
 
 RunTest("MarkdownRenderer tokenizes bold, italic, and code cleanly", () =>
 {
@@ -443,9 +508,9 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
 {
     var keyring = new FakeKeyring();
     SettingsService NewService() => new(dir, new LinuxSecretProtector(keyring, Path.Combine(dir, "secret.key")));
-    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123" }).GetAwaiter().GetResult();
+    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123", OpenRouterApiKey = "ROUTER456", Language = "ja", AutoUpdate = false }).GetAwaiter().GetResult();
     var json = File.ReadAllText(Path.Combine(dir, "settings.json"));
-    Assert(!json.Contains("ABC123", StringComparison.Ordinal), "API key written in plain text");
+    Assert(!json.Contains("ABC123", StringComparison.Ordinal) && !json.Contains("ROUTER456", StringComparison.Ordinal), "API key written in plain text");
     if (!OperatingSystem.IsWindows())
         Assert(File.GetUnixFileMode(Path.Combine(dir, "settings.json")) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "settings.json must be 0600");
 
@@ -458,7 +523,7 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
     keyring.Available = true;
     var unlocked = NewService();
     settings = unlocked.LoadSettingsAsync().GetAwaiter().GetResult();
-    Assert(settings.SteamApiKey == "ABC123", "Saving while locked erased the key");
+    Assert(settings is { SteamApiKey: "ABC123", OpenRouterApiKey: "ROUTER456", Language: "ja", AutoUpdate: false } && unlocked.ReadLanguage() == "ja", "Saving while locked erased the key");
 
     settings.SteamApiKey = string.Empty;
     unlocked.SaveSettingsAsync(settings).GetAwaiter().GetResult();
@@ -585,15 +650,52 @@ RunTest("MarkdownRenderer puts the whole guide in one selectable text", () =>
     Assert(lines.SequenceEqual(new[] { "Pasos", "Habla con Ana.", "1. Uno", "2. Dos", "•  Punto  F5" }), $"Unexpected text: {string.Join('|', lines)}");
 });
 
-RunTest("MainWindow fits its minimum sizes and names every control", () => InTempDirectory(dir =>
+RunTest("L follows the language of the system unless the user chose one", () =>
 {
+    foreach (var (chosen, system, expected) in new[] { ("", "es-MX", "es"), ("", "ja-JP", "ja"), ("", "en-GB", "en"), ("", "fr-FR", "en"), ("ja", "es-ES", "ja") })
+    {
+        L.Use(chosen, CultureInfo.GetCultureInfo(system));
+        Assert(L.Language == expected, $"'{chosen}' on {system} gave {L.Language}");
+    }
+    L.Use("en");
+    Assert(L.T("Faltantes ({0})", 3) == "Missing (3)", "Translation with arguments failed");
+    L.Use("es");
+    Assert(L.T("Faltantes ({0})", 3) == "Faltantes (3)", "Spanish must stay as written");
+});
+
+RunTest("Translations has every text of the app", () =>
+{
+    var root = Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "..", "src", "AchievementHelper");
+    var used = new HashSet<string>();
+    foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories).Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")))
+    {
+        if (file.EndsWith(".cs"))
+            used.UnionWith(Regex.Matches(File.ReadAllText(file), """\bL\.T\("((?:[^"\\]|\\.)*)""").Select(m => Regex.Unescape(m.Groups[1].Value)));
+        else if (file.EndsWith(".axaml"))
+            used.UnionWith(Regex.Matches(File.ReadAllText(file), @"\{l:T '([^']*)'").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)));
+    }
+    Assert(used.Count > 200, "The texts were not found in the source");
+    used.UnionWith([
+        "Más fáciles primero (% global alto)", "Más difíciles / raros primero (% global bajo)", "Alfabético (A - Z)", "Fecha de desbloqueo (recientes)",
+        "Todas", "Solo fijados", "Perdible", "Multijugador", "DLC", AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOllama]);
+
+    Assert(!used.Except(Translations.All.Keys).Any(), "Not translated: " + string.Join(" | ", used.Except(Translations.All.Keys)));
+    Assert(!Translations.All.Keys.Except(used).Any(), "No longer used: " + string.Join(" | ", Translations.All.Keys.Except(used)));
+    static string Places(string text) => string.Join(",", Regex.Matches(text, @"\{(\d)").Select(m => m.Groups[1].Value).Order());
+    foreach (var (spanish, (english, japanese)) in Translations.All)
+        Assert(Places(spanish) == Places(english) && Places(spanish) == Places(japanese), $"Different arguments: {spanish}");
+});
+
+foreach (var language in new[] { L.Spanish, L.English, L.Japanese })
+RunTest($"MainWindow fits its minimum sizes and names every control ({language})", () => InTempDirectory(dir =>
+{
+    L.Use(language);
     var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
     var window = new MainWindow();
     window.Show();
     window.DataContext = viewModel;
     viewModel.IsSettingsExpanded = true;
     viewModel.IsFriendCompareExpanded = true;
-    viewModel.AiProvider = AiGuideSummarizer.ProviderGemini;
     viewModel.AvailableUpdate = new AppUpdateInfo("v99.10.10", "https://example.com");
     viewModel.SelectedGame = new SteamGame { AppId = 620, Name = "Portal 2", PlaytimeMinutes = 1810 };
     var achievement = new AchievementItem { ApiName = "ACH_1", DisplayName = "Logro de prueba", Guide = new AchievementGuide { SummaryText = "Texto" } };
@@ -601,8 +703,15 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
     viewModel.SelectedAchievement = achievement;
 
     foreach (var compact in new[] { false, true })
+    foreach (var (tab, provider) in new[]
+    {
+        ("account", AiGuideSummarizer.ProviderNone), ("ai", AiGuideSummarizer.ProviderGemini), ("ai", AiGuideSummarizer.ProviderOpenRouter),
+        ("ai", AiGuideSummarizer.ProviderOllama), ("app", AiGuideSummarizer.ProviderNone)
+    })
     {
         viewModel.IsCompactMode = compact;
+        viewModel.SettingsTab = tab;
+        viewModel.AiProvider = provider;
         window.Width = viewModel.WindowMinWidth;
         window.Height = window.MinHeight;
         Dispatcher.UIThread.RunJobs();
@@ -624,6 +733,7 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
         }
     }
     window.Close();
+    L.Use(L.Spanish);
 }));
 
 RunTest("MainWindow connects with a detected account and keeps the API key", () => InTempDirectory(dir =>
@@ -854,6 +964,8 @@ Console.WriteLine();
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
+static string SourcePath([CallerFilePath] string path = "") => path;
+
 static void InTempDirectory(Action<string> test)
 {
     var dir = Directory.CreateTempSubdirectory("achievement-helper-tests-").FullName;
@@ -898,6 +1010,12 @@ sealed class EmptySteam : HttpMessageHandler
         Task.FromResult(new HttpResponseMessage { Content = new StringContent("<!DOCTYPE html><html></html>") });
 }
 
+sealed class FixedAnswer(byte[] content) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(content) });
+}
+
 sealed class FakeKeyring : IKeyring
 {
     private byte[]? _key;
@@ -917,6 +1035,7 @@ sealed class FakeDesktop : IDesktopInteraction
 {
     public List<string> Opened { get; } = new();
     public string? Copied { get; private set; }
+    public bool Closed { get; private set; }
     public bool Fail { get; set; }
 
     public void OpenUri(string uri)
@@ -925,6 +1044,8 @@ sealed class FakeDesktop : IDesktopInteraction
             throw new System.ComponentModel.Win32Exception("no browser");
         Opened.Add(uri);
     }
+
+    public void Close() => Closed = true;
 
     public Task CopyTextAsync(string text)
     {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using AchievementHelper.Localization;
 
 namespace AchievementHelper.Services;
 
@@ -90,7 +91,7 @@ public static partial class SteamGuideHtmlParser
             }
 
             if (string.IsNullOrWhiteSpace(cleanTitle))
-                cleanTitle = $"Guía de Steam #{id}";
+                cleanTitle = L.T("Guía de Steam #{0}", id);
 
             results.Add(new SteamGuideSearchResult(
                 id,
@@ -110,7 +111,7 @@ public static partial class SteamGuideHtmlParser
             : $"https://steamcommunity.com/sharedfiles/filedetails/?id={guideId}";
 
         var titleMatch = WorkshopTitleRegex().Match(html ?? string.Empty);
-        var guideTitle = titleMatch.Success ? CleanHtmlToSingleLine(titleMatch.Groups["title"].Value) : $"Guía #{guideId}";
+        var guideTitle = titleMatch.Success ? CleanHtmlToSingleLine(titleMatch.Groups["title"].Value) : L.T("Guía #{0}", guideId);
 
         var sections = new List<SteamGuideSection>();
         if (string.IsNullOrWhiteSpace(html))
@@ -231,7 +232,7 @@ public static partial class SteamGuideHtmlParser
                 {
                     excerpts.Add(new ExtractedGuideExcerpt(
                         guide.Title,
-                        string.IsNullOrWhiteSpace(section.Title) ? "Sección de guía" : section.Title,
+                        string.IsNullOrWhiteSpace(section.Title) ? L.T("Sección de guía") : section.Title,
                         snippet,
                         sectionUrl,
                         65,

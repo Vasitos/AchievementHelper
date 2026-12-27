@@ -1,3 +1,4 @@
+using AchievementHelper.Localization;
 using AchievementHelper.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -47,7 +48,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            viewModel.ErrorMessage = $"Error al inicializar: {ex.Message}";
+            viewModel.ErrorMessage = L.T("Error al inicializar: {0}", ex.Message);
             viewModel.IsSettingsExpanded = true;
         }
     }

@@ -10,10 +10,16 @@ public sealed class AppSettings
     public int? LastSelectedAppId { get; set; }
     public string? LastSelectedGameName { get; set; }
 
+    /// <summary>"es", "en" or "ja". Empty follows the language of the system.</summary>
+    public string Language { get; set; } = string.Empty;
+    public bool AutoUpdate { get; set; } = true;
+
     // Optional AI summarizer settings
     public string AiProvider { get; set; } = "Ninguno";
     public string GeminiApiKey { get; set; } = string.Empty;
     public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
+    public string OpenRouterApiKey { get; set; } = string.Empty;
+    public string OpenRouterModel { get; set; } = "openrouter/free";
     public string OllamaEndpoint { get; set; } = "http://localhost:11434";
     public string OllamaModel { get; set; } = "llama3.2";
 }
