@@ -6,8 +6,8 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/pages.yml'
+      - 'scripts/check-web.mjs'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
