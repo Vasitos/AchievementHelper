@@ -4,7 +4,7 @@ Guide for AI coding agents and contributors. The app is in Spanish. The website 
 
 ## Project
 
-**Achievement Helper** is a Windows desktop app (WPF, .NET 11, no NuGet dependencies) that lists a player's missing Steam achievements and finds a guide with source links for each one.
+**Achievement Helper** is a Windows and Linux desktop app (Avalonia 12, .NET 11) that lists a player's missing Steam achievements and finds a guide with source links for each one.
 
 - Repository: `Vasitos/AchievementHelper`
 - Website: https://vasitos.github.io/AchievementHelper/
@@ -12,36 +12,47 @@ Guide for AI coding agents and contributors. The app is in Spanish. The website 
 ## Map
 
 - `src/AchievementHelper/`
-  - `ViewModels/MainViewModel.cs`: all UI state and commands. `MainWindow.xaml` binds to it.
+  - `ViewModels/MainViewModel.cs`: all UI state and commands. `MainWindow.axaml` binds to it.
   - `Services/SteamService.cs`: Steam requests. Uses the Web API with a key, and public Community XML without one.
   - `Services/SteamApiParser.cs`, `SteamGuideHtmlParser.cs`, `WebSearchHtmlParser.cs`: pure parsers, no network.
   - `Services/AchievementGuideService.cs`: builds a guide from Steam Community guides and web results.
   - `Services/AiGuideSummarizer.cs`: optional Gemini or Ollama summary.
-  - `Services/SettingsService.cs`, `SecretProtector.cs`: files in `%LOCALAPPDATA%`; API keys encrypted with DPAPI.
+  - `Services/SettingsService.cs`: settings, caches and notes, in the folder given by `AppPaths`.
+  - `Services/Platform/`: everything that depends on the system. `PlatformServices` picks the Windows or Linux adapters.
+    - `ISecretProtector`: DPAPI on Windows; AES-GCM on Linux, with its key in the libsecret keyring or a `0600` file.
+    - `ISteamLocator`: registry on Windows; distribution, Flatpak and Snap folders on Linux.
+    - `IDesktopInteraction`: links, clipboard and save dialog.
   - `Services/UpdateCheckerService.cs`: compares the built version with the latest GitHub release.
-  - `Themes/SteamDarkTheme.xaml`: colors and control styles.
-- `tests/AchievementHelper.Tests/Program.cs`: console test runner. No test framework.
-- `scripts/package.ps1`, `packaging/windows/installer.iss`: portable `.exe` and Inno Setup installer.
+  - `Controls/`: Markdown and remote picture attached properties, and the `Icon` control.
+  - `Themes/`: `SteamDarkTheme.axaml` has colors, sizes and control themes; `SteamDarkStyles.axaml` has the text, surface and badge classes, and the rules for narrow windows; `Icons.axaml` has the line icons.
+- `tests/AchievementHelper.Tests/Program.cs`: console test runner, with the views on `Avalonia.Headless`. No test framework.
+- `scripts/package.ps1`, `packaging/windows/installer.iss`: portable `.exe`, Inno Setup installer and Linux `.tar.gz` (packed by `pack-linux.ps1`).
+- `scripts/check-linux.sh`: publishes the Linux app and starts it under Xvfb.
 - `docs/web/`: static website, no build step.
 
 ## Rules
 
 - The app must keep working **without any API key**.
 - Every guide keeps the links to its sources, including AI summaries.
-- Never store or log an API key in plain text. Go through `SecretProtector`.
+- Never store or log an API key in plain text. Go through `ISecretProtector`.
 - Steam XML and HTML are untrusted and often malformed. Keep parsing in the parser classes and add a test for each new case.
 - Never change `AppId` in `installer.iss`. Windows uses it to recognise an existing install.
 - Asset names in `.releaserc.json` carry no version, because the website and README link to `releases/latest/download/<name>`. Rename them in every place at once; `scripts/check-web.mjs` checks the website.
+
+- Do not check the operating system in ViewModels, views or business services. Add an adapter in `Services/Platform/`.
+- In the app's views, use the classes and resources in `Themes/` instead of font sizes, paddings or colors on each control. Use `ctrl:Icon.Data` for icons, never emoji. Give every control without visible text an `AutomationProperties.Name`.
+- Avalonia is the only NuGet dependency. Do not add others without asking.
 
 ## Verify
 
 | Command | Needs |
 | --- | --- |
-| `dotnet run --project tests/AchievementHelper.Tests` | Windows, .NET 11 SDK |
+| `dotnet run --project tests/AchievementHelper.Tests` | Windows or Linux, .NET 11 SDK |
+| `./scripts/check-linux.sh` | Linux, .NET 11 SDK, Xvfb |
 | `./scripts/package.ps1 -Version 0.0.0` | Windows, Inno Setup 6 |
 | `node scripts/check-web.mjs` | Node |
 
-WPF does not run on Linux or macOS. There, open a pull request: `ci.yml` runs the tests, builds both downloads, installs the app and starts it. Say so instead of claiming a local check.
+DPAPI, the registry, the installer and the Windows window only run on Windows. From Linux, open a pull request: `ci.yml` tests both systems, builds every download, installs the Windows app and starts both apps. Say so instead of claiming a local check.
 
 ## Commits and releases
 
@@ -61,8 +72,8 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 
 ## Workflows
 
-- `ci.yml`: pull requests, except website-only and docs-only ones. Tests, both downloads, and an install-and-start check.
-- `release.yml`: pushes to `main`, except those that only touch the website, docs or workflows. Tests, then semantic-release. The tag is pushed only after packaging succeeds.
+- `ci.yml`: pull requests, except website-only and docs-only ones. Tests on both systems, every download, a Windows install-and-start check and a Linux start check.
+- `release.yml`: pushes to `main`, except those that only touch the website, docs or workflows. Tests on both systems and a Linux start check, then semantic-release. The tag is pushed only after packaging succeeds.
 - `pages.yml`: checks `docs/web/` on pull requests and deploys it from `main`.
 - A website-only change must never build the app. Add any new website file outside `docs/` to the `paths-ignore` of `ci.yml` and `release.yml`, and to `paths` in `pages.yml`.
 
@@ -74,5 +85,5 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 - Colors come from the Steam client look. Never use Valve logos, artwork or fonts.
 - Do not show features the app does not have. Example achievements are invented.
 - Opening the six features unlocks the page achievements (`docs/web/app.js`).
-- `detectOs` offers the Windows downloads, or "Próximamente" on macOS and Linux.
+- `detectOs` offers the Windows or Linux downloads, or "Próximamente" on macOS.
 - Keep visible focus, reduced-motion support and layouts from 320 px up.

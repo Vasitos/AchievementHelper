@@ -1,11 +1,11 @@
 using System.IO;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
+using AchievementHelper.Services.Platform;
 
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Detects Steam games installed locally on the user's PC by reading libraryfolders.vdf and appmanifest_*.acf.
+/// Detects Steam games installed on this computer by reading libraryfolders.vdf and appmanifest_*.acf.
 /// </summary>
 public static partial class LocalSteamLibraryService
 {
@@ -18,12 +18,12 @@ public static partial class LocalSteamLibraryService
     [GeneratedRegex(@"""name""\s+""(?<name>[^""]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex AppNameRegex();
 
-    public static HashSet<int> GetInstalledAppIds(out Dictionary<int, string> installedNames)
+    public static HashSet<int> GetInstalledAppIds(ISteamLocator locator, out Dictionary<int, string> installedNames)
     {
         installedNames = new Dictionary<int, string>();
         var installedIds = new HashSet<int>();
 
-        foreach (var libraryRoot in DiscoverSteamLibraryPaths())
+        foreach (var libraryRoot in DiscoverSteamLibraryPaths(locator))
         {
             var steamapps = Path.Combine(libraryRoot, "steamapps");
             if (!Directory.Exists(steamapps))
@@ -52,7 +52,7 @@ public static partial class LocalSteamLibraryService
         return installedIds;
     }
 
-    public static List<string> ParseLibraryFoldersVdf(string vdfContent)
+    public static List<string> ParseLibraryFoldersVdf(string vdfContent, StringComparer? pathComparer = null)
     {
         var paths = new List<string>();
         if (string.IsNullOrWhiteSpace(vdfContent))
@@ -61,7 +61,7 @@ public static partial class LocalSteamLibraryService
         foreach (Match m in LibraryPathRegex().Matches(vdfContent))
         {
             var raw = m.Groups["path"].Value.Replace(@"\\", @"\").Trim();
-            if (!string.IsNullOrWhiteSpace(raw) && !paths.Contains(raw, StringComparer.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(raw) && !paths.Contains(raw, pathComparer ?? StringComparer.OrdinalIgnoreCase))
                 paths.Add(raw);
         }
 
@@ -82,23 +82,21 @@ public static partial class LocalSteamLibraryService
         return (appId, name);
     }
 
-    private static List<string> DiscoverSteamLibraryPaths()
+    private static List<string> DiscoverSteamLibraryPaths(ISteamLocator locator)
     {
-        var roots = new List<string>();
-        var steamPath = FindSteamInstallPath();
-        if (string.IsNullOrWhiteSpace(steamPath))
-            return roots;
-
-        roots.Add(steamPath);
-        var vdfPath = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
-        if (File.Exists(vdfPath))
+        var roots = new List<string>(locator.FindSteamRoots());
+        foreach (var steamPath in roots.ToArray())
         {
+            var vdfPath = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
+            if (!File.Exists(vdfPath))
+                continue;
+
             try
             {
                 var content = File.ReadAllText(vdfPath);
-                foreach (var lib in ParseLibraryFoldersVdf(content))
+                foreach (var lib in ParseLibraryFoldersVdf(content, locator.PathComparer))
                 {
-                    if (!roots.Contains(lib, StringComparer.OrdinalIgnoreCase))
+                    if (!roots.Contains(lib, locator.PathComparer))
                         roots.Add(lib);
                 }
             }
@@ -109,23 +107,5 @@ public static partial class LocalSteamLibraryService
         }
 
         return roots;
-    }
-
-    private static string? FindSteamInstallPath()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            var val = key?.GetValue("SteamPath") as string;
-            if (!string.IsNullOrWhiteSpace(val) && Directory.Exists(val))
-                return val.Replace('/', '\\');
-        }
-        catch
-        {
-            // Ignore registry access issues
-        }
-
-        var defaultPath = @"C:\Program Files (x86)\Steam";
-        return Directory.Exists(defaultPath) ? defaultPath : null;
     }
 }

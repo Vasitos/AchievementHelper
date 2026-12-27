@@ -14,7 +14,7 @@
 
 </div>
 
-Achievement Helper es una app gratuita para Windows. Lee tu perfil de Steam, separa los logros pendientes de los conseguidos y busca cómo obtener cada uno, siempre con enlaces a las fuentes.
+Achievement Helper es una app gratuita para Windows y Linux. Lee tu perfil de Steam, separa los logros pendientes de los conseguidos y busca cómo obtener cada uno, siempre con enlaces a las fuentes.
 
 ## Descarga
 
@@ -22,11 +22,20 @@ Achievement Helper es una app gratuita para Windows. Lee tu perfil de Steam, sep
 | --- | --- |
 | [Instalador](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe) | Uso habitual. Crea el acceso en el menú Inicio y no pide permisos de administrador. |
 | [Portable](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe) | Un solo `.exe` que se ejecuta sin instalar. |
+| [Linux](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Linux-x64.tar.gz) | Un `.tar.gz` con un solo ejecutable. |
 
-Requiere Windows 10 u 11 de 64 bits. No hace falta instalar .NET. Ambas versiones guardan sus datos en `%LOCALAPPDATA%`.
+No hace falta instalar .NET.
+
+- **Windows:** 10 u 11 de 64 bits. Los datos se guardan en `%LOCALAPPDATA%\AchievementHelper`.
+- **Linux:** x64 con glibc y escritorio X11 o Wayland (con XWayland). Necesita `libx11`, `libice`, `libsm`, `fontconfig` e ICU, que casi todos los escritorios ya incluyen. Los datos se guardan en `~/.local/share/AchievementHelper`.
+
+```bash
+tar xzf AchievementHelper-Linux-x64.tar.gz
+./AchievementHelper
+```
 
 > [!NOTE]
-> Los ejecutables no están firmados, así que SmartScreen puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga.
+> Los ejecutables no están firmados, así que SmartScreen de Windows puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga.
 
 ## Funciones
 
@@ -47,16 +56,17 @@ Requiere Windows 10 u 11 de 64 bits. No hace falta instalar .NET. Ambas versione
 
 ## Privacidad
 
-Las claves de API se guardan en tu PC, cifradas con DPAPI de Windows. La app consulta Steam, DuckDuckGo y GitHub (para avisar de versiones nuevas). Solo envía contenido a Gemini u Ollama si activas el resumen con IA.
+Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para avisar de versiones nuevas). Solo envía contenido a Gemini u Ollama si activas el resumen con IA.
 
 ## Desarrollo
 
-Necesitas Windows y el SDK de .NET 11.
+Necesitas Windows o Linux y el SDK de .NET 11.
 
-```powershell
+```bash
 dotnet run --project src/AchievementHelper            # abrir la app
 dotnet run --project tests/AchievementHelper.Tests    # pruebas
-./scripts/package.ps1 -Version 0.0.0                  # portable e instalador (requiere Inno Setup 6)
+./scripts/check-linux.sh                              # Linux: publicar y abrir la app (requiere Xvfb)
+./scripts/package.ps1 -Version 0.0.0                  # Windows: todas las descargas (requiere Inno Setup 6)
 node scripts/check-web.mjs                            # comprobar la web
 ```
 

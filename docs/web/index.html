@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Achievement Helper: tus logros de Steam pendientes, con guía</title>
-<meta name="description" content="App gratuita para Windows que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.">
+<meta name="description" content="App gratuita para Windows y Linux que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.">
 <meta name="theme-color" content="#171a21">
 <link rel="canonical" href="https://vasitos.github.io/AchievementHelper/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Achievement Helper para Steam">
-<meta property="og:description" content="Los logros que te faltan, con su guía al lado. Gratis para Windows.">
+<meta property="og:description" content="Los logros que te faltan, con su guía al lado. Gratis para Windows y Linux.">
 <meta property="og:url" content="https://vasitos.github.io/AchievementHelper/">
 <meta property="og:image" content="https://vasitos.github.io/AchievementHelper/assets/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -77,6 +77,9 @@
     <div class="get" data-ready>
       <a class="install" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe"><svg aria-hidden="true"><use href="#i-down"/></svg>Instalar</a>
       <a class="alt" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe">Descargar portable</a>
+    </div>
+    <div class="get" data-ready-linux hidden>
+      <a class="install" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Linux-x64.tar.gz"><svg aria-hidden="true"><use href="#i-down"/></svg>Descargar</a>
     </div>
     <p class="soon" data-soon hidden></p>
     <dl>
@@ -192,8 +195,9 @@ al jefe sin usar pociones.</pre>
       </article>
       <article id="descargas" class="text">
         <h2>Instalador o portable</h2>
-        <p>Los dos incluyen la misma app y no necesitan que instales .NET.</p>
+        <p>Todas las descargas incluyen la misma app y no necesitan que instales .NET.</p>
         <p>El instalador crea accesos en el menú Inicio y no pide permisos de administrador. El portable es un solo archivo que ejecutas donde quieras.</p>
+        <p>En Linux, extrae el archivo .tar.gz y abre AchievementHelper. Necesita un PC de 64 bits con escritorio.</p>
       </article>
       <article id="aviso" class="text">
         <h2>El aviso de Windows</h2>
@@ -202,7 +206,7 @@ al jefe sin usar pociones.</pre>
       </article>
       <article id="claves" class="text">
         <h2>Dónde quedan tus claves</h2>
-        <p>En tu PC, cifradas con la protección de datos de Windows. La clave de Steam y la de Gemini son opcionales.</p>
+        <p>En tu PC, cifradas. Windows usa su protección de datos y Linux, el llavero del escritorio o, si no hay, un archivo que solo tu usuario puede leer. La clave de Steam y la de Gemini son opcionales.</p>
       </article>
     </div>
 

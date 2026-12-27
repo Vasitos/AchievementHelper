@@ -1,11 +1,12 @@
 using System.IO;
 using System.Text.Json;
 using AchievementHelper.Models;
+using AchievementHelper.Services.Platform;
 
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Persists application settings and extracted achievement guides locally in %LOCALAPPDATA%\AchievementHelper.
+/// Persists application settings and extracted achievement guides locally in <see cref="AppPaths.DataDirectory"/>.
 /// </summary>
 public sealed class SettingsService
 {
@@ -20,13 +21,17 @@ public sealed class SettingsService
     private readonly string _guidesCachePath;
     private readonly string _libraryCachePath;
     private readonly string _notesPath;
+    private readonly ISecretProtector _secrets;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
 
-    public SettingsService(string? customBaseDirectory = null)
+    // Stored keys that could not be decrypted, for example because the user dismissed the keyring prompt.
+    private string _unreadableSteamKey = string.Empty;
+    private string _unreadableGeminiKey = string.Empty;
+
+    public SettingsService(string? customBaseDirectory = null, ISecretProtector? secrets = null)
     {
-        _baseDir = customBaseDirectory ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AchievementHelper");
+        _secrets = secrets ?? PlatformServices.Create().Secrets;
+        _baseDir = customBaseDirectory ?? AppPaths.DataDirectory;
         _settingsPath = Path.Combine(_baseDir, "settings.json");
         _guidesCachePath = Path.Combine(_baseDir, "guides_cache.json");
         _libraryCachePath = Path.Combine(_baseDir, "library_cache.json");
@@ -43,8 +48,8 @@ public sealed class SettingsService
 
             var json = await File.ReadAllTextAsync(_settingsPath, ct).ConfigureAwait(false);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-            settings.SteamApiKey = SecretProtector.Unprotect(settings.SteamApiKey);
-            settings.GeminiApiKey = SecretProtector.Unprotect(settings.GeminiApiKey);
+            (settings.SteamApiKey, _unreadableSteamKey) = ReadSecret(settings.SteamApiKey);
+            (settings.GeminiApiKey, _unreadableGeminiKey) = ReadSecret(settings.GeminiApiKey);
             return settings;
         }
         catch
@@ -62,26 +67,47 @@ public sealed class SettingsService
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(_baseDir);
+            AppPaths.CreatePrivateDirectory(_baseDir);
+            // The keyring may wait for the user to unlock it, so this must not run on the UI thread.
+            var (steamKey, geminiKey) = await Task.Run(() => (
+                WriteSecret(settings.SteamApiKey, ref _unreadableSteamKey),
+                WriteSecret(settings.GeminiApiKey, ref _unreadableGeminiKey)), ct).ConfigureAwait(false);
             var toStore = new AppSettings
             {
                 SteamProfileInput = settings.SteamProfileInput,
-                SteamApiKey = SecretProtector.Protect(settings.SteamApiKey),
+                SteamApiKey = steamKey,
                 LastSelectedAppId = settings.LastSelectedAppId,
                 LastSelectedGameName = settings.LastSelectedGameName,
                 AiProvider = settings.AiProvider,
-                GeminiApiKey = SecretProtector.Protect(settings.GeminiApiKey),
+                GeminiApiKey = geminiKey,
                 GeminiModel = settings.GeminiModel,
                 OllamaEndpoint = settings.OllamaEndpoint,
                 OllamaModel = settings.OllamaModel
             };
             var json = JsonSerializer.Serialize(toStore, JsonOptions);
             await File.WriteAllTextAsync(_settingsPath, json, ct).ConfigureAwait(false);
+            AppPaths.RestrictToOwner(_settingsPath);
         }
         finally
         {
             _ioLock.Release();
         }
+    }
+
+    private (string Value, string Unreadable) ReadSecret(string? stored)
+    {
+        var value = _secrets.Unprotect(stored);
+        return (value, value.Length == 0 ? stored ?? string.Empty : string.Empty);
+    }
+
+    // Saving with an empty field must not erase a key that is only unreadable right now.
+    private string WriteSecret(string value, ref string unreadable)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return unreadable;
+
+        unreadable = string.Empty;
+        return _secrets.Protect(value);
     }
 
     public async Task<Dictionary<string, AchievementGuide>> LoadGuidesCacheAsync(CancellationToken ct = default)
@@ -113,7 +139,7 @@ public sealed class SettingsService
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(_baseDir);
+            AppPaths.CreatePrivateDirectory(_baseDir);
             Dictionary<string, AchievementGuide> cache;
             if (File.Exists(_guidesCachePath))
             {
@@ -171,7 +197,7 @@ public sealed class SettingsService
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(_baseDir);
+            AppPaths.CreatePrivateDirectory(_baseDir);
             var json = JsonSerializer.Serialize(games, JsonOptions);
             await File.WriteAllTextAsync(_libraryCachePath, json, ct).ConfigureAwait(false);
         }
@@ -210,7 +236,7 @@ public sealed class SettingsService
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(_baseDir);
+            AppPaths.CreatePrivateDirectory(_baseDir);
             Dictionary<string, AchievementNote> notes;
             if (File.Exists(_notesPath))
             {
@@ -258,6 +284,7 @@ public sealed class SettingsService
                 if (File.Exists(path))
                     File.Delete(path);
             }
+            _unreadableSteamKey = _unreadableGeminiKey = string.Empty;
         }
         finally
         {
