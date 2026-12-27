@@ -54,8 +54,6 @@ public sealed class AchievementItem : ObservableObject
         ? L.T("Desbloqueado el {0:dd/MM/yyyy HH:mm}", UnlockTime.Value.ToLocalTime())
         : (IsUnlocked ? L.T("Desbloqueado") : L.T("Pendiente"));
 
-    public string StatusBadgeText => IsUnlocked ? "DESBLOQUEADO" : "FALTANTE";
-
     public bool HasProgress => !IsUnlocked && ProgressCurrent.HasValue && ProgressMax.HasValue && ProgressMax.Value > 0;
     public double ProgressPercent => HasProgress
         ? Math.Clamp(ProgressCurrent!.Value * 100.0 / ProgressMax!.Value, 0.0, 100.0)

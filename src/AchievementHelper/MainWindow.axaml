@@ -175,7 +175,7 @@
                              AutomationProperties.Name="{l:T 'Juegos'}"
                              ItemContainerTheme="{StaticResource GameListItemTheme}"
                              ItemsSource="{Binding DisplayedGames}"
-                             SelectedItem="{Binding SelectedGame, Mode=TwoWay}">
+                             SelectedItem="{Binding ListedGame, Mode=TwoWay}">
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem" x:DataType="m:SteamGame">
                                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />

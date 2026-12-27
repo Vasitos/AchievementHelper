@@ -16,6 +16,9 @@ public sealed class SettingsService
         PropertyNameCaseInsensitive = true
     };
 
+    private const string TemporarySuffix = ".tmp";
+    private const string BackupSuffix = ".bak";
+
     private readonly string _baseDir;
     private readonly string _settingsPath;
     private readonly string _guidesCachePath;
@@ -79,18 +82,27 @@ public sealed class SettingsService
         }
     }
 
-    public async Task SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
+    /// <summary>False if a key could not be encrypted. Then nothing is written, and the file keeps what it had.</summary>
+    public async Task<bool> SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
     {
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             AppPaths.CreatePrivateDirectory(_baseDir);
             // The keyring may wait for the user to unlock it, so this must not run on the UI thread.
-            var (steamKey, geminiKey, openRouterKey, openAiKey) = await Task.Run(() => (
-                WriteSecret(settings.SteamApiKey, ref _unreadableSteamKey),
-                WriteSecret(settings.GeminiApiKey, ref _unreadableGeminiKey),
-                WriteSecret(settings.OpenRouterApiKey, ref _unreadableOpenRouterKey),
-                WriteSecret(settings.OpenAiApiKey, ref _unreadableOpenAiKey)), ct).ConfigureAwait(false);
+            string steamKey, geminiKey, openRouterKey, openAiKey;
+            try
+            {
+                (steamKey, geminiKey, openRouterKey, openAiKey) = await Task.Run(() => (
+                    WriteSecret(settings.SteamApiKey, ref _unreadableSteamKey),
+                    WriteSecret(settings.GeminiApiKey, ref _unreadableGeminiKey),
+                    WriteSecret(settings.OpenRouterApiKey, ref _unreadableOpenRouterKey),
+                    WriteSecret(settings.OpenAiApiKey, ref _unreadableOpenAiKey)), ct).ConfigureAwait(false);
+            }
+            catch when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
             var toStore = new AppSettings
             {
                 SteamProfileInput = settings.SteamProfileInput,
@@ -111,8 +123,8 @@ public sealed class SettingsService
                 OllamaModel = settings.OllamaModel
             };
             var json = JsonSerializer.Serialize(toStore, JsonOptions);
-            await File.WriteAllTextAsync(_settingsPath, json, ct).ConfigureAwait(false);
-            AppPaths.RestrictToOwner(_settingsPath);
+            await WriteFileAsync(_settingsPath, json, ct).ConfigureAwait(false);
+            return true;
         }
         finally
         {
@@ -132,70 +144,16 @@ public sealed class SettingsService
         if (string.IsNullOrWhiteSpace(value))
             return unreadable;
 
+        var stored = _secrets.Protect(value);
         unreadable = string.Empty;
-        return _secrets.Protect(value);
+        return stored;
     }
 
-    public async Task<Dictionary<string, AchievementGuide>> LoadGuidesCacheAsync(CancellationToken ct = default)
-    {
-        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (!File.Exists(_guidesCachePath))
-                return new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase);
+    public Task<Dictionary<string, AchievementGuide>> LoadGuidesCacheAsync(CancellationToken ct = default) =>
+        LoadEntriesAsync<AchievementGuide>(_guidesCachePath, ct);
 
-            var json = await File.ReadAllTextAsync(_guidesCachePath, ct).ConfigureAwait(false);
-            var dict = JsonSerializer.Deserialize<Dictionary<string, AchievementGuide>>(json, JsonOptions);
-            return dict is null
-                ? new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, AchievementGuide>(dict, StringComparer.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            _ioLock.Release();
-        }
-    }
-
-    public async Task SaveGuideToCacheAsync(int appId, AchievementGuide guide, CancellationToken ct = default)
-    {
-        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            AppPaths.CreatePrivateDirectory(_baseDir);
-            Dictionary<string, AchievementGuide> cache;
-            if (File.Exists(_guidesCachePath))
-            {
-                try
-                {
-                    var existing = await File.ReadAllTextAsync(_guidesCachePath, ct).ConfigureAwait(false);
-                    cache = JsonSerializer.Deserialize<Dictionary<string, AchievementGuide>>(existing, JsonOptions)
-                        ?? new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase);
-                }
-                catch
-                {
-                    cache = new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase);
-                }
-            }
-            else
-            {
-                cache = new Dictionary<string, AchievementGuide>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            var key = BuildCacheKey(appId, guide.AchievementApiName);
-            cache[key] = guide;
-
-            var json = JsonSerializer.Serialize(cache, JsonOptions);
-            await File.WriteAllTextAsync(_guidesCachePath, json, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _ioLock.Release();
-        }
-    }
+    public Task SaveGuideToCacheAsync(int appId, AchievementGuide guide, CancellationToken ct = default) =>
+        UpdateEntriesAsync<AchievementGuide>(_guidesCachePath, guides => guides[BuildCacheKey(appId, guide.AchievementApiName)] = guide, ct);
 
     public async Task<List<SteamGame>> LoadLibraryCacheAsync(CancellationToken ct = default)
     {
@@ -225,7 +183,7 @@ public sealed class SettingsService
         {
             AppPaths.CreatePrivateDirectory(_baseDir);
             var json = JsonSerializer.Serialize(games, JsonOptions);
-            await File.WriteAllTextAsync(_libraryCachePath, json, ct).ConfigureAwait(false);
+            await WriteFileAsync(_libraryCachePath, json, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -233,68 +191,79 @@ public sealed class SettingsService
         }
     }
 
-    public async Task<Dictionary<string, AchievementNote>> LoadNotesAsync(CancellationToken ct = default)
-    {
-        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            if (!File.Exists(_notesPath))
-                return new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase);
+    public Task<Dictionary<string, AchievementNote>> LoadNotesAsync(CancellationToken ct = default) =>
+        LoadEntriesAsync<AchievementNote>(_notesPath, ct);
 
-            var json = await File.ReadAllTextAsync(_notesPath, ct).ConfigureAwait(false);
-            var dict = JsonSerializer.Deserialize<Dictionary<string, AchievementNote>>(json, JsonOptions);
-            return dict is null
-                ? new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, AchievementNote>(dict, StringComparer.OrdinalIgnoreCase);
-        }
-        catch
+    public Task SaveNoteAsync(int appId, string achievementApiName, AchievementNote note, CancellationToken ct = default) =>
+        UpdateEntriesAsync<AchievementNote>(_notesPath, notes =>
         {
-            return new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase);
-        }
-        finally
-        {
-            _ioLock.Release();
-        }
-    }
-
-    public async Task SaveNoteAsync(int appId, string achievementApiName, AchievementNote note, CancellationToken ct = default)
-    {
-        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            AppPaths.CreatePrivateDirectory(_baseDir);
-            Dictionary<string, AchievementNote> notes;
-            if (File.Exists(_notesPath))
-            {
-                try
-                {
-                    var existing = await File.ReadAllTextAsync(_notesPath, ct).ConfigureAwait(false);
-                    notes = JsonSerializer.Deserialize<Dictionary<string, AchievementNote>>(existing, JsonOptions)
-                        ?? new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase);
-                }
-                catch
-                {
-                    notes = new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase);
-                }
-            }
-            else
-            {
-                notes = new Dictionary<string, AchievementNote>(StringComparer.OrdinalIgnoreCase);
-            }
-
             var key = BuildCacheKey(appId, achievementApiName);
             if (!note.IsPinned && string.IsNullOrWhiteSpace(note.Tag))
                 notes.Remove(key);
             else
                 notes[key] = note;
+        }, ct);
 
-            var json = JsonSerializer.Serialize(notes, JsonOptions);
-            await File.WriteAllTextAsync(_notesPath, json, ct).ConfigureAwait(false);
+    private async Task<Dictionary<string, T>> LoadEntriesAsync<T>(string path, CancellationToken ct)
+    {
+        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ReadEntriesAsync<T>(path, ct).ConfigureAwait(false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            return new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
         }
         finally
         {
             _ioLock.Release();
         }
+    }
+
+    private async Task UpdateEntriesAsync<T>(string path, Action<Dictionary<string, T>> change, CancellationToken ct)
+    {
+        await _ioLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            AppPaths.CreatePrivateDirectory(_baseDir);
+            Dictionary<string, T> entries;
+            try
+            {
+                entries = await ReadEntriesAsync<T>(path, ct).ConfigureAwait(false);
+            }
+            catch when (!ct.IsCancellationRequested)
+            {
+                // Starts again, but what the user had stays in the copy.
+                File.Move(path, path + BackupSuffix, overwrite: true);
+                entries = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            change(entries);
+            await WriteFileAsync(path, JsonSerializer.Serialize(entries, JsonOptions), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ioLock.Release();
+        }
+    }
+
+    private static async Task<Dictionary<string, T>> ReadEntriesAsync<T>(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path))
+            return new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+
+        var json = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        return new Dictionary<string, T>(JsonSerializer.Deserialize<Dictionary<string, T>>(json, JsonOptions) ?? [], StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Writes a new file and then replaces the old one, so closing the app halfway cannot damage it.</summary>
+    private static async Task WriteFileAsync(string path, string text, CancellationToken ct)
+    {
+        var temporary = path + TemporarySuffix;
+        await File.WriteAllTextAsync(temporary, text, ct).ConfigureAwait(false);
+        AppPaths.RestrictToOwner(temporary);
+        File.Move(temporary, path, overwrite: true);
     }
 
     public static string BuildCacheKey(int appId, string achievementApiName) =>
@@ -305,10 +274,12 @@ public sealed class SettingsService
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (!Directory.Exists(_baseDir))
+                return;
             foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath })
             {
-                if (File.Exists(path))
-                    File.Delete(path);
+                foreach (var suffix in new[] { string.Empty, TemporarySuffix, BackupSuffix })
+                    File.Delete(path + suffix);
             }
             _unreadableSteamKey = _unreadableGeminiKey = _unreadableOpenRouterKey = _unreadableOpenAiKey = string.Empty;
         }
