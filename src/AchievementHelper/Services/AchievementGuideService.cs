@@ -219,6 +219,7 @@ public sealed class AchievementGuideService
             };
 
             var guideHits = new List<SteamGuideSearchResult>();
+            var failed = false;
             foreach (var url in urls)
             {
                 try
@@ -226,9 +227,9 @@ public sealed class AchievementGuideService
                     var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
                     guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html));
                 }
-                catch
+                catch when (!ct.IsCancellationRequested)
                 {
-                    // Best-effort
+                    failed = true;
                 }
             }
 
@@ -236,11 +237,14 @@ public sealed class AchievementGuideService
             foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).Take(3))
             {
                 var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
+                failed |= detail is null;
                 if (detail is not null && detail.Sections.Count > 0)
                     topGuides.Add(detail);
             }
 
-            _masterGuidesByApp[appId] = topGuides;
+            // An incomplete list is not kept, so the next achievement asks Steam again.
+            if (!failed)
+                _masterGuidesByApp[appId] = topGuides;
             return topGuides;
         }
         finally
@@ -257,7 +261,7 @@ public sealed class AchievementGuideService
             var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
             return SteamGuideHtmlParser.ParseGuideSearchResults(html);
         }
-        catch
+        catch when (!ct.IsCancellationRequested)
         {
             return new List<SteamGuideSearchResult>();
         }
@@ -275,7 +279,7 @@ public sealed class AchievementGuideService
             _parsedGuideCache[guideUrl] = parsed;
             return parsed;
         }
-        catch
+        catch when (!ct.IsCancellationRequested)
         {
             return null;
         }
@@ -295,7 +299,7 @@ public sealed class AchievementGuideService
             var html = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             return WebSearchHtmlParser.ParseDuckDuckGoHtmlResults(html);
         }
-        catch
+        catch when (!ct.IsCancellationRequested)
         {
             return new List<WebSearchResultItem>();
         }
