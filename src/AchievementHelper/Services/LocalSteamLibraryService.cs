@@ -1,11 +1,14 @@
+using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
+using AchievementHelper.Models;
 using AchievementHelper.Services.Platform;
 
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Detects Steam games installed on this computer by reading libraryfolders.vdf and appmanifest_*.acf.
+/// Detects the Steam accounts and installed games of this computer by reading loginusers.vdf,
+/// libraryfolders.vdf and appmanifest_*.acf.
 /// </summary>
 public static partial class LocalSteamLibraryService
 {
@@ -17,6 +20,61 @@ public static partial class LocalSteamLibraryService
 
     [GeneratedRegex(@"""name""\s+""(?<name>[^""]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex AppNameRegex();
+
+    // Quoted text is matched as a whole, because a name can contain braces or escaped quotes.
+    [GeneratedRegex(@"""(?<id>7656\d{13})""\s*\{(?<body>(?:""(?:[^""\\]|\\.)*""|[^""}])*)\}")]
+    private static partial Regex AccountRegex();
+
+    [GeneratedRegex(@"""(?<key>(?:[^""\\]|\\.)*)""\s*""(?<value>(?:[^""\\]|\\.)*)""")]
+    private static partial Regex KeyValueRegex();
+
+    [GeneratedRegex(@"\\(.)")]
+    private static partial Regex EscapeRegex();
+
+    /// <summary>Accounts that have signed in on this computer, the most recent first.</summary>
+    public static List<SteamAccount> GetAccounts(ISteamLocator locator)
+    {
+        var accounts = new List<(SteamAccount Account, long LastLogin)>();
+        foreach (var root in locator.FindSteamRoots())
+        {
+            try
+            {
+                var path = Path.Combine(root, "config", "loginusers.vdf");
+                if (File.Exists(path))
+                    accounts.AddRange(ParseLoginUsersVdf(File.ReadAllText(path)));
+            }
+            catch
+            {
+                // Detection is optional: the user can still type the profile.
+            }
+        }
+
+        return accounts.OrderByDescending(a => a.LastLogin).Select(a => a.Account).DistinctBy(a => a.SteamId64).ToList();
+    }
+
+    /// <summary>Reads only the SteamID, the public name and the last login. The login name is ignored on purpose.</summary>
+    public static List<(SteamAccount Account, long LastLogin)> ParseLoginUsersVdf(string vdfContent)
+    {
+        var accounts = new List<(SteamAccount, long)>();
+        foreach (Match m in AccountRegex().Matches(vdfContent))
+        {
+            string name = string.Empty;
+            long lastLogin = 0;
+            foreach (Match pair in KeyValueRegex().Matches(m.Groups["body"].Value))
+            {
+                var value = pair.Groups["value"].Value;
+                if (pair.Groups["key"].Value.Equals("PersonaName", StringComparison.OrdinalIgnoreCase))
+                    name = EscapeRegex().Replace(value, "$1").Trim();
+                else if (pair.Groups["key"].Value.Equals("Timestamp", StringComparison.OrdinalIgnoreCase))
+                    _ = long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out lastLogin);
+            }
+
+            var id = m.Groups["id"].Value;
+            accounts.Add((new SteamAccount(id, name.Length > 0 ? name : id), lastLogin));
+        }
+
+        return accounts;
+    }
 
     public static HashSet<int> GetInstalledAppIds(ISteamLocator locator, out Dictionary<int, string> installedNames)
     {

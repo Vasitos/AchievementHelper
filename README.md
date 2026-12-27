@@ -51,12 +51,12 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 ## Primeros pasos
 
 1. En Steam, pon en **Público** tu perfil y los **Detalles de juegos**.
-2. Abre la app, pulsa **Configurar Cuenta Steam** y pega la URL de tu perfil.
+2. Abre la app y pulsa **Usar** junto a tu cuenta, si Steam está instalado en ese PC. Si no, pega la URL de tu perfil en **Configurar Cuenta Steam**.
 3. Elige un juego y selecciona un logro para ver su guía.
 
 ## Privacidad
 
-Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para avisar de versiones nuevas). Solo envía contenido a Gemini u Ollama si activas el resumen con IA.
+Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para avisar de versiones nuevas). Solo envía contenido a Gemini u Ollama si activas el resumen con IA.
 
 ## Desarrollo
 

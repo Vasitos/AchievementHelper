@@ -78,6 +78,31 @@
                 BoxShadow="{StaticResource CardShadow}">
             <ScrollViewer Classes="settings">
                 <StackPanel Margin="18,14">
+                    <!-- Accounts found on this computer -->
+                    <StackPanel Spacing="8" Margin="0,0,0,14" IsVisible="{Binding !!DetectedAccounts.Count}">
+                        <TextBlock Classes="label" Text="Cuentas de Steam en este PC" />
+                        <ItemsControl ItemsSource="{Binding DetectedAccounts}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel ItemSpacing="8" LineSpacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:SteamAccount">
+                                    <Button ctrl:Icon.Data="{StaticResource IconUser}"
+                                            MaxWidth="320"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Usar la cuenta {0}'}"
+                                            ToolTip.Tip="{Binding SteamId64, StringFormat='Conectar con SteamID {0}'}"
+                                            Theme="{StaticResource SecondaryButtonTheme}"
+                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).UseDetectedAccountCommand}"
+                                            CommandParameter="{Binding SteamId64}">
+                                        <TextBlock Text="{Binding Name, StringFormat='Usar {0}'}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
                     <Grid Classes="form" ColumnDefinitions="*,16,*,16,Auto" RowDefinitions="Auto,Auto,Auto">
                         <StackPanel Spacing="5">
                             <TextBlock Classes="label" Text="Perfil de Steam (URL, Vanity ID o SteamID64)" />
@@ -105,7 +130,7 @@
                                      AutomationProperties.Name="Steam Web API Key"
                                      PasswordChar="●"
                                      RevealPassword="{Binding ShowApiKeys}"
-                                     PlaceholderText="Opcional: déjalo vacío para usar el modo XML público gratuito">
+                                     PlaceholderText="Opcional: necesaria para ver tu biblioteca completa">
                                 <TextBox.InnerRightContent>
                                     <ToggleButton Classes="icon"
                                                   ctrl:Icon.Data="{StaticResource IconEye}"
@@ -115,7 +140,7 @@
                                                   ToolTip.Tip="Mostrar u ocultar claves API" />
                                 </TextBox.InnerRightContent>
                             </TextBox>
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Sin API Key funciona igual con perfiles públicos; con API Key carga más rápido." />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Con ella se carga tu biblioteca. Sin ella puedes buscar juegos por nombre y ver los logros de muchos de ellos." />
                         </StackPanel>
 
                         <Button Classes="connect"
@@ -326,7 +351,7 @@
                                 IsVisible="{Binding !DisplayedGames.Count}">
                         <Image Source="/Assets/app_icon.png" Width="88" Height="88" Margin="0,0,0,18" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Classes="title" Text="Empieza a cazar tus logros" HorizontalAlignment="Center" Margin="0,0,0,12" />
-                        <TextBlock Text="1. Conecta tu perfil de Steam arriba (sin API Key si tu perfil es público).&#x0a;2. Elige un juego de tu biblioteca o búscalo en la tienda.&#x0a;3. Revisa tus logros faltantes y abre sus guías paso a paso."
+                        <TextBlock Text="1. Conecta tu cuenta de Steam arriba.&#x0a;2. Elige un juego de tu biblioteca o búscalo en la tienda.&#x0a;3. Revisa tus logros faltantes y abre sus guías paso a paso."
                                    Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="24" />
                     </StackPanel>
 

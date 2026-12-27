@@ -86,6 +86,7 @@ public sealed class MainViewModel : ObservableObject
         _desktop = desktop;
         _settingsService = settingsService;
         _steamService = steamService;
+        DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
         _updateChecker = new UpdateCheckerService(_steamService.Http);
         _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
@@ -138,6 +139,13 @@ public sealed class MainViewModel : ObservableObject
                 OpenExternalUrl($"https://store.steampowered.com/app/{SelectedGame.AppId}");
         });
         ConnectAndLoadGamesCommand = new AsyncRelayCommand(ConnectAndLoadGamesAsync);
+        UseDetectedAccountCommand = new RelayCommand(param =>
+        {
+            if (param is not string steamId || !ConnectAndLoadGamesCommand.CanExecute(null))
+                return;
+            SteamProfileInput = steamId;
+            ConnectAndLoadGamesCommand.Execute(null);
+        });
         SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
         SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
         ShowLibraryGamesCommand = new RelayCommand(_ => ShowLibraryGames());
@@ -172,6 +180,8 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Games on the home shelf. Limited because its covers are not virtualized.</summary>
     public IEnumerable<SteamGame> ShelfGames => DisplayedGames.Take(24).ToList();
     public ObservableCollection<AchievementItem> DisplayedAchievements { get; } = new();
+    /// <summary>Steam accounts found on this computer, offered so the user does not have to type a profile.</summary>
+    public IReadOnlyList<SteamAccount> DetectedAccounts { get; }
     public IReadOnlyList<string> SortOptions { get; }
     public IReadOnlyList<string> TagFilterOptions { get; }
     public IReadOnlyList<string> AchievementTagOptions { get; }
@@ -188,6 +198,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ClearAchievementFiltersCommand { get; }
     public RelayCommand OpenStorePageCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
+    public RelayCommand UseDetectedAccountCommand { get; }
     public AsyncRelayCommand SaveAiSettingsCommand { get; }
     public AsyncRelayCommand SearchStoreGamesCommand { get; }
     public RelayCommand ShowLibraryGamesCommand { get; }
@@ -656,9 +667,12 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(IsShowingStoreResults));
             ApplyGameFilter();
 
-            IsSettingsExpanded = false;
+            // Without games the user still needs the settings: the API key or another account.
+            IsSettingsExpanded = _userLibraryGames.Count == 0;
             StatusMessage = _userLibraryGames.Count > 0
                 ? $"Conectado ({steamId}). {_userLibraryGames.Count} juegos encontrados en tu biblioteca."
+                : string.IsNullOrWhiteSpace(SteamApiKey)
+                ? $"Conectado ({steamId}). Steam solo entrega tu biblioteca con una API Key: añádela arriba o busca un juego por nombre."
                 : $"Conectado ({steamId}). Tu lista de juegos está vacía o en privado; usa el buscador de arriba para buscar cualquier juego por nombre o AppID.";
         }
         catch (Exception ex)
