@@ -37,7 +37,7 @@ const TEXT = {
   'API key': ['API key', 'APIキー'],
   'Opcional': ['Optional', '任意'],
   'Idioma de la app': ['App language', 'アプリの言語'],
-  'Español': ['Spanish', 'スペイン語'],
+  'Español, inglés y japonés': ['Spanish, English and Japanese', 'スペイン語、英語、日本語'],
   'Sistema': ['System', 'OS'],
   'Windows 10 y 11': ['Windows 10 and 11', 'Windows 10 / 11'],
   'Móvil': ['Mobile', 'モバイル'],
@@ -48,7 +48,7 @@ const TEXT = {
 
   // Guides
   'Cada logro, con sus pasos y sus fuentes': ['Every achievement, with its steps and sources', '実績ごとに手順と出典を表示'],
-  'La app busca en las guías de Steam Community, en español y en inglés, y en webs públicas. Te muestra los pasos y el enlace de donde salieron.': ['The app searches Steam Community guides, in Spanish and English, and public websites. It shows you the steps and a link to where they came from.', 'Steamコミュニティのガイド（スペイン語と英語）と公開サイトを検索し、手順と元のリンクを表示します。'],
+  'La app busca en las guías de Steam Community, en tu idioma y en inglés, y en webs públicas. Te muestra los pasos y el enlace de donde salieron.': ['The app searches Steam Community guides, in your language and in English, and public websites. It shows you the steps and a link to where they came from.', 'Steamコミュニティのガイド（選んだ言語と英語）と公開サイトを検索し、手順と元のリンクを表示します。'],
   'Si no basta, abre búsquedas ya preparadas en YouTube y SteamHunters.': ['If that is not enough, open ready-made searches on YouTube and SteamHunters.', '足りないときは、YouTubeやSteamHuntersの検索をすぐに開けます。'],
   'Leyenda oculta': ['Hidden legend', '隠された伝説'],
   '4.2% de los jugadores': ['4.2% of players', 'プレイヤーの4.2%'],
@@ -74,9 +74,16 @@ const TEXT = {
 
   // Mini mode
   'Una ventana pequeña mientras juegas': ['A small window while you play', 'プレイ中は小さなウィンドウで'],
-  'El modo Mini oculta la lista de juegos. Con Flotante, la ventana se queda siempre encima.': ['Mini mode hides the game list. With Floating on, the window always stays on top.', 'ミニモードではゲーム一覧を隠します。「フローティング」をオンにすると、常に手前に表示されます。'],
-  'Con Auto 60s, los logros se actualizan solos cada minuto.': ['With Auto 60s, achievements refresh by themselves every minute.', '「Auto 60s」をオンにすると、実績が1分ごとに自動で更新されます。'],
-  'Flotante': ['Floating', 'フローティング'],
+  'El modo Mini oculta la lista de juegos. Con Flotante, la ventana se queda siempre encima.': ['Mini mode hides the game list. With On top enabled, the window always stays on top.', 'ミニモードではゲーム一覧を隠します。「最前面」をオンにすると、常に手前に表示されます。'],
+  'Con Auto 60s, los logros se actualizan solos cada minuto.': ['With Auto 60s, achievements refresh by themselves every minute.', '「自動60秒」をオンにすると、実績が1分ごとに自動で更新されます。'],
+  'Mini': ['Mini', 'ミニ'],
+  'Auto 60s': ['Auto 60s', '自動60秒'],
+  'Con tu clave y el modelo que elijas': ['With your key and the model you choose', '自分のキーと好きなモデルを使用'],
+  'Cuenta de Steam': ['Steam account', 'Steamアカウント'],
+  'Steam Web API Key (Opcional)': ['Steam Web API key (optional)', 'Steam Web APIキー（任意）'],
+  'Conectar y cargar juegos': ['Connect and load games', '接続してゲームを読み込む'],
+  'La app se actualiza sola: descarga la versión nueva, la comprueba y la instala al cerrarla. Puedes desactivarlo en «Ajustes».': ['The app updates itself: it downloads the new version, checks it and installs it when you close the app. You can turn this off in “Settings”.', 'アプリは自動で更新されます。新しいバージョンをダウンロードして検証し、アプリを閉じるときにインストールします。「設定」でオフにできます。'],
+  'Flotante': ['On top', '最前面'],
   'Primer paso': ['First step', '最初の一歩'],
   'Desbloqueado': ['Unlocked', '解除済み'],
   'Faltante': ['Missing', '未解除'],
@@ -100,7 +107,7 @@ const TEXT = {
 
   // AI
   'La IA solo entra si la activas': ['AI only steps in if you turn it on', 'AIは有効にしたときだけ動作'],
-  'Puede resumir las guías con Google Gemini, usando tu propia clave, o con Ollama en tu PC.': ['It can summarise guides with Google Gemini, using your own key, or with Ollama on your PC.', '自分のキーを使うGoogle Gemini、またはPC上のOllamaでガイドを要約できます。'],
+  'Puede resumir las guías con Google Gemini, OpenRouter u Ollama en tu PC. Los dos primeros usan tu propia clave.': ['It can summarise guides with Google Gemini, OpenRouter, or Ollama on your PC. The first two use your own key.', 'Google Gemini、OpenRouter、またはPC上のOllamaでガイドを要約できます。最初の2つは自分のキーを使います。'],
   'El resumen conserva los enlaces a las fuentes. Sin IA, la app funciona igual.': ['The summary keeps the source links. The app works just as well without AI.', '要約にも出典リンクが残ります。AIなしでもアプリは同じように使えます。'],
   'Sin IA': ['No AI', 'AIなし'],
   'Los pasos tal como están en la guía': ['The steps as written in the guide', 'ガイドの手順をそのまま表示'],
@@ -108,7 +115,7 @@ const TEXT = {
   'El modelo se ejecuta en tu equipo': ['The model runs on your computer', 'モデルは自分のPCで動作'],
 
   // Help
-  'Abre la app y elige tu cuenta de Steam. Si no aparece, pulsa «Configurar Cuenta Steam» y pega la URL de tu perfil.': ['Open the app and choose your Steam account. If it is not listed, press “Configurar Cuenta Steam” (set up Steam account) and paste your profile URL.', 'アプリを開いてSteamアカウントを選びます。表示されない場合は、「Configurar Cuenta Steam」（Steamアカウントの設定）を押して、プロフィールのURLを貼り付けます。'],
+  'Abre la app y elige tu cuenta de Steam. Si no aparece, pulsa «Ajustes» y pega la URL de tu perfil.': ['Open the app and choose your Steam account. If it is not listed, press “Settings” and paste your profile URL.', 'アプリを開いてSteamアカウントを選びます。表示されない場合は、「設定」を押してプロフィールのURLを貼り付けます。'],
   'Si tus juegos no cargan, añade una': ['If your games do not load, add a', 'ゲームが読み込まれない場合は、次を追加します：'],
   'API key de Steam': ['Steam API key', 'Steam APIキー'],
   'Elige un juego y selecciona un logro para ver su guía.': ['Choose a game and select an achievement to see its guide.', 'ゲームを選び、実績を選択するとガイドが表示されます。'],
@@ -118,7 +125,7 @@ const TEXT = {
   'El ejecutable no está firmado, así que SmartScreen puede avisarte la primera vez.': ['The executable is not signed, so SmartScreen may warn you the first time.', '実行ファイルには署名がないため、初回にSmartScreenの警告が出ることがあります。'],
   'Puedes comparar la descarga con el archivo SHA256SUMS.txt de': ['You can check your download against the SHA256SUMS.txt file in', 'ダウンロードしたファイルは、SHA256SUMS.txtと照合できます：'],
   'la última versión': ['the latest release', '最新リリース'],
-  'En tu PC, cifradas. Windows usa su protección de datos y Linux, el llavero del escritorio o, si no hay, un archivo que solo tu usuario puede leer. La clave de Steam y la de Gemini son opcionales.': ['On your PC, encrypted. Windows uses its data protection. Linux uses the desktop keyring or, without one, a file that only your user can read. The Steam and Gemini keys are both optional.', 'PC内に暗号化して保存されます。Windowsではデータ保護機能、Linuxではデスクトップのキーリングを使い、キーリングがない場合は自分のユーザーだけが読めるファイルを使います。SteamとGeminiのキーはどちらも任意です。'],
+  'En tu PC, cifradas. Windows usa su protección de datos y Linux, el llavero del escritorio o, si no hay, un archivo que solo tu usuario puede leer. Todas las claves son opcionales.': ['On your PC, encrypted. Windows uses its data protection. Linux uses the desktop keyring or, without one, a file that only your user can read. Every key is optional.', 'PC内に暗号化して保存されます。Windowsではデータ保護機能、Linuxではデスクトップのキーリングを使い、キーリングがない場合は自分のユーザーだけが読めるファイルを使います。キーはすべて任意です。'],
 
   // API key guide
   'Obtener la API key': ['Get the API key', 'APIキーの取得'],
@@ -131,7 +138,7 @@ const TEXT = {
   'Confirma en tu móvil': ['Confirm on your phone', 'スマートフォンで確認'],
   'Si usas la app de Steam en el móvil, puede pedirte que confirmes la clave ahí.': ['If you use the Steam mobile app, it may ask you to confirm the key there.', 'Steamモバイルアプリを使っている場合、アプリでキーの確認を求められることがあります。'],
   'Copia la clave y pégala en la app': ['Copy the key and paste it in the app', 'キーをコピーしてアプリに貼り付け'],
-  'En la app, pulsa «Configurar Cuenta Steam», pega la clave y pulsa «Conectar y cargar juegos».': ['In the app, press “Configurar Cuenta Steam” (set up Steam account), paste the key and press “Conectar y cargar juegos” (connect and load games).', 'アプリで「Configurar Cuenta Steam」（Steamアカウントの設定）を押し、キーを貼り付けて「Conectar y cargar juegos」（接続してゲームを読み込む）を押します。'],
+  'En la app, pulsa «Ajustes», pega la clave y pulsa «Conectar y cargar juegos».': ['In the app, press “Settings”, paste the key and press “Connect and load games”.', 'アプリで「設定」を押し、キーを貼り付けて「接続してゲームを読み込む」を押します。'],
   'Iniciar sesión': ['Sign in', 'サインイン'],
   'Nombre de cuenta': ['Account name', 'アカウント名'],
   'tu_cuenta': ['your_account', 'your_account'],
@@ -185,7 +192,7 @@ export function translatePage() {
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const text = node.data.trim();
-    // The exported file is real app output, which is always in Spanish.
+    // The exported file is an example of the app in Spanish.
     if (text && !node.parentElement.closest('pre, script, [data-lang]')) node.data = node.data.replace(text, () => t(text));
   }
   for (const attr of ['placeholder', 'aria-label', 'content']) {
