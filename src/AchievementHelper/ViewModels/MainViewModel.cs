@@ -67,6 +67,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _onlyInstalledGamesFilter;
     private bool _isAlwaysOnTop;
     private bool _isCompactMode;
+    private bool _isGamesPanelOpen = true;
     private bool _isAutoRefreshEnabled;
     private string _selectedTagFilter = "Todas";
     private string _friendProfileInput = string.Empty;
@@ -122,6 +123,7 @@ public sealed class MainViewModel : ObservableObject
         ToggleSettingsCommand = new RelayCommand(_ => IsSettingsExpanded = !IsSettingsExpanded);
         ToggleAlwaysOnTopCommand = new RelayCommand(_ => IsAlwaysOnTop = !IsAlwaysOnTop);
         ToggleCompactModeCommand = new RelayCommand(_ => IsCompactMode = !IsCompactMode);
+        ToggleGamesPanelCommand = new RelayCommand(_ => IsGamesPanelOpen = !IsGamesPanelOpen);
         ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
         ToggleFriendCompareCommand = new RelayCommand(_ => IsFriendCompareExpanded = !IsFriendCompareExpanded);
         ClearAllDataCommand = new AsyncRelayCommand(ClearAllDataAsync);
@@ -180,6 +182,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleSettingsCommand { get; }
     public RelayCommand ToggleAlwaysOnTopCommand { get; }
     public RelayCommand ToggleCompactModeCommand { get; }
+    public RelayCommand ToggleGamesPanelCommand { get; }
     public RelayCommand ToggleAutoRefreshCommand { get; }
     public RelayCommand ToggleFriendCompareCommand { get; }
     public AsyncRelayCommand ClearAllDataCommand { get; }
@@ -331,9 +334,24 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _isCompactMode, value))
+            {
                 OnPropertyChanged(nameof(WindowMinWidth));
+                OnPropertyChanged(nameof(IsGamesPanelVisible));
+            }
         }
     }
+
+    public bool IsGamesPanelOpen
+    {
+        get => _isGamesPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isGamesPanelOpen, value))
+                OnPropertyChanged(nameof(IsGamesPanelVisible));
+        }
+    }
+
+    public bool IsGamesPanelVisible => IsGamesPanelOpen && !IsCompactMode;
 
     public double WindowMinWidth => IsCompactMode ? 720 : 1020;
 
