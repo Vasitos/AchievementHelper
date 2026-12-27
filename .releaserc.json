@@ -1,0 +1,29 @@
+{
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "preset": "conventionalcommits",
+  "plugins": [
+    "@semantic-release/commit-analyzer",
+    "@semantic-release/release-notes-generator",
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "pwsh -NoProfile -File scripts/package.ps1 -Version ${nextRelease.version}"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "releaseNameTemplate": "Achievement Helper <%= nextRelease.gitTag %>",
+        "assets": [
+          { "path": "dist/AchievementHelper-Setup-x64.exe", "label": "Instalador para Windows (x64)" },
+          { "path": "dist/AchievementHelper-Portable-x64.exe", "label": "Portable para Windows (x64)" },
+          { "path": "dist/SHA256SUMS.txt" }
+        ],
+        "successCommentCondition": false,
+        "failCommentCondition": false,
+        "releasedLabels": false
+      }
+    ]
+  ]
+}

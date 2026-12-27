@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Achievement Helper: tus logros de Steam pendientes, con guía</title>
+<meta name="description" content="App gratuita para Windows que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.">
+<meta name="theme-color" content="#ffae1a">
+<link rel="canonical" href="https://vasitos.github.io/AchievementHelper/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Achievement Helper para Steam">
+<meta property="og:description" content="Los logros que te faltan, con su guía al lado. Gratis para Windows.">
+<meta property="og:url" content="https://vasitos.github.io/AchievementHelper/">
+<meta property="og:image" content="https://vasitos.github.io/AchievementHelper/assets/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png">
+<link rel="preload" href="assets/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<svg hidden aria-hidden="true">
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4m0 1h11l-2.5 4L17 13H6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zm3 11v6"/></symbol>
+  <symbol id="i-mini" viewBox="0 0 24 24"><path d="M4 5h16v14H4zm8 7h8v7h-8z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zm2.5 0V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M8 16 17 7m-7 0h7v7"/></symbol>
+</svg>
+
+<a class="skip" href="#contenido">Saltar al contenido</a>
+
+<header class="nav">
+  <a class="brand" href="#inicio"><img src="assets/icon.png" alt="" width="36" height="36">Achievement Helper</a>
+  <nav aria-label="Principal">
+    <a href="#funciones">Funciones</a>
+    <a href="#preguntas">Preguntas</a>
+    <a href="https://github.com/Vasitos/AchievementHelper">GitHub</a>
+  </nav>
+  <a class="score" href="#app"><b data-count>0/6</b><span>logros de esta página</span></a>
+</header>
+
+<main id="contenido">
+  <section class="hero" id="inicio">
+    <h1><span>Los logros que</span> <span>te faltan, con</span> <span>su guía al lado</span></h1>
+    <div class="pitch">
+      <p>Achievement Helper lee tu perfil de Steam, separa los logros pendientes y busca cómo conseguir cada uno. Gratis, para Windows.</p>
+      <div class="dl" data-dl>
+        <div class="actions" data-ready>
+        <a class="btn ink" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe"><svg aria-hidden="true"><use href="#i-down"/></svg>Descargar instalador</a>
+        <a class="btn line" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe">Descargar portable</a>
+      </div>
+        <p class="soon" data-soon hidden></p>
+        <label class="os">Tu sistema
+          <select data-os><option value="windows">Windows</option><option value="macos">macOS</option><option value="linux">Linux</option><option value="mobile" hidden>Móvil</option></select>
+        </label>
+      </div>
+      <p class="fact">Con un perfil público no necesitas API key.</p>
+    </div>
+  </section>
+
+  <section class="stage" id="app" aria-labelledby="app-title">
+    <div class="intro">
+      <h2 id="app-title">Pruébala con esta página</h2>
+      <p>La página tiene seis logros propios. Elige uno, lee su guía y consíguelo.</p>
+    </div>
+    <div class="win" data-win>
+      <div class="bar">
+        <img src="assets/icon.png" alt="" width="22" height="22"><span>Achievement Helper para Steam</span>
+        <button type="button" data-mini aria-pressed="false">Mini</button>
+      </div>
+      <div class="panes">
+        <aside>
+          <h3>Juegos</h3>
+          <div class="game"><img src="assets/icon.png" alt="" width="40" height="40"><div><b>Esta página web</b><small>6 logros</small></div></div>
+          <p>En la app, aquí aparece tu biblioteca de Steam.</p>
+        </aside>
+        <div class="list">
+          <div class="sum">
+            <b data-summary>0 de 6 conseguidos</b>
+            <progress max="6" value="0" data-progress aria-label="Logros conseguidos">0</progress>
+          </div>
+          <div class="tabs" role="group" aria-label="Filtrar logros">
+            <button type="button" data-tab="missing" aria-pressed="true">Faltantes <i>6</i></button>
+            <button type="button" data-tab="unlocked" aria-pressed="false">Desbloqueados <i>0</i></button>
+            <button type="button" data-tab="all" aria-pressed="false">Todos <i>6</i></button>
+          </div>
+          <ul data-list></ul>
+          <noscript><p>Activa JavaScript para probar la demostración.</p></noscript>
+        </div>
+        <article class="guide" data-guide aria-live="polite"></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="how" id="funciones">
+    <h2>Del perfil a la guía en tres pasos</h2>
+    <ol>
+      <li><h3>Conecta tu perfil</h3><p>Pega la URL, tu nombre personalizado o el SteamID64. El perfil y los detalles de juegos deben ser públicos.</p></li>
+      <li><h3>Elige un juego</h3><p>Filtra tu biblioteca, muestra solo los instalados o busca cualquier juego de la tienda por nombre o AppID.</p></li>
+      <li><h3>Abre un logro</h3><p>La app busca la guía en español y en inglés y te muestra los pasos junto a los enlaces de donde salieron.</p></li>
+    </ol>
+  </section>
+
+  <section class="feat">
+    <div class="row">
+      <div><h2>Cada guía trae sus fuentes</h2><p>Los pasos salen de las guías de Steam Community y de webs públicas. Abres el original con un clic y, si no basta, tienes búsquedas listas en YouTube y SteamHunters.</p></div>
+      <ul class="src">
+        <li><b>Steam Community</b><span>Guías en español e inglés</span></li>
+        <li><b>Web y wikis</b><span>Resultados públicos con enlace</span></li>
+        <li><b>SteamHunters</b><span>Ficha de logros del juego</span></li>
+        <li><b>YouTube</b><span>Búsqueda de videoguías</span></li>
+      </ul>
+    </div>
+    <div class="row flip">
+      <div><h2>Ventana Mini para jugar al lado</h2><p>Oculta la lista de juegos, deja la ventana siempre encima y actualiza los logros cada 60 segundos mientras juegas.</p></div>
+      <div class="float" aria-hidden="true">
+        <div class="mini"><div class="bar"><img src="assets/icon.png" alt="" width="18" height="18"><span>Flotante</span><em>Auto 60s</em></div>
+        <p><b>Leyenda oculta</b><small>FALTANTE</small></p><p><b>Primer paso</b><small class="ok">CONSEGUIDO</small></p></div>
+      </div>
+    </div>
+    <div class="row">
+      <div><h2>Tu lista, en un archivo Markdown</h2><p>Exporta los logros pendientes con su rareza, su guía y sus fuentes. Antes puedes fijar los importantes y marcar los perdibles, multijugador o DLC.</p></div>
+<pre tabindex="0" aria-label="Ejemplo de archivo exportado"><b># Logros faltantes</b>
+Progreso: <b>31 / 42</b> • Faltan <b>11</b>
+
+<b>## ☐ Leyenda oculta</b>
+- <b>Rareza global:</b> 4.2%
+
+<b>### Pequeña guía</b>
+Ve al templo norte y derrota
+al jefe sin usar pociones.</pre>
+    </div>
+  </section>
+
+  <section class="faq" id="preguntas">
+    <h2>Antes de instalar</h2>
+    <div>
+      <details><summary>¿Instalador o portable?</summary><p>Los dos incluyen la misma app y no necesitan que instales .NET. El instalador crea accesos en el menú Inicio y no pide permisos de administrador. El portable es un solo archivo que ejecutas donde quieras.</p></details>
+      <details><summary>¿Por qué Windows muestra un aviso?</summary><p>El ejecutable no está firmado, así que SmartScreen puede avisarte la primera vez. Puedes comparar la descarga con el archivo SHA256SUMS.txt de la versión publicada.</p></details>
+      <details><summary>¿Dónde se guardan mis claves?</summary><p>En tu PC, cifradas con la protección de datos de Windows. La clave de Steam y la de Gemini son opcionales.</p></details>
+      <details><summary>¿Usa inteligencia artificial?</summary><p>Solo si la activas. Puede resumir las guías con Google Gemini o con Ollama en tu propio PC, y conserva los enlaces a las fuentes.</p></details>
+    </div>
+  </section>
+
+  <section class="get" id="descargar">
+    <h2>Consigue el próximo</h2>
+    <p>Para Windows 10 y 11 de 64 bits.</p>
+    <div class="dl" data-dl>
+        <div class="actions" data-ready>
+      <a class="btn ink" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe"><svg aria-hidden="true"><use href="#i-down"/></svg>Descargar instalador</a>
+      <a class="btn line" href="https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe">Descargar portable</a>
+    </div>
+        <p class="soon" data-soon hidden></p>
+        <label class="os">Tu sistema
+          <select data-os><option value="windows">Windows</option><option value="macos">macOS</option><option value="linux">Linux</option><option value="mobile" hidden>Móvil</option></select>
+        </label>
+      </div>
+  </section>
+</main>
+
+<footer>
+  <button type="button" class="trophy" data-trophy aria-label="Trofeo"><img src="assets/icon.png" alt="" width="72" height="72" loading="lazy"></button>
+  <p>Proyecto independiente, sin relación con Valve. Steam es una marca de Valve Corporation.</p>
+  <nav aria-label="Proyecto">
+    <a href="https://github.com/Vasitos/AchievementHelper/releases">Versiones</a>
+    <a href="https://github.com/Vasitos/AchievementHelper/issues">Informar de un fallo</a>
+  </nav>
+</footer>
+
+<div class="toasts" role="status" data-toasts></div>
+</body>
+</html>

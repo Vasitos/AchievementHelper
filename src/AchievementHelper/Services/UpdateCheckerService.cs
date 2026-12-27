@@ -10,7 +10,9 @@ public sealed record AppUpdateInfo(string LatestVersion, string ReleaseUrl);
 /// </summary>
 public sealed class UpdateCheckerService
 {
-    public const string CurrentVersion = "1.1.0";
+    // Set by -p:Version when semantic-release packages the app.
+    public static readonly string CurrentVersion =
+        typeof(UpdateCheckerService).Assembly.GetName().Version!.ToString(3);
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/Vasitos/AchievementHelper/releases/latest";
 
     private readonly HttpClient _http;
