@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for AI coding agents and contributors. The app, the website and user-facing text are in Spanish.
+Guide for AI coding agents and contributors. The app is in Spanish. The website is in Spanish, English and Japanese.
 
 ## Project
 
@@ -68,7 +68,10 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 ## Website
 
 - Plain HTML, CSS and JavaScript. No frameworks, no external requests.
-- The demo mirrors the real app. Do not show features the app does not have.
-- The six page achievements live in `docs/web/app.js`.
+- One screen styled like the Steam library, not a page of stacked sections: the list on the left opens one `<article>` at a time. To add an entry, add its link and its article with the same id.
+- Spanish in `index.html` and `app.js` is the source text. Add every new text to `docs/web/i18n.js` in English and Japanese; `scripts/check-web.mjs` fails if one is missing. The page follows the browser language.
+- Colors come from the Steam client look. Never use Valve logos, artwork or fonts.
+- Do not show features the app does not have. Example achievements are invented.
+- Opening the six features unlocks the page achievements (`docs/web/app.js`).
 - `detectOs` offers the Windows downloads, or "Próximamente" on macOS and Linux.
 - Keep visible focus, reduced-motion support and layouts from 320 px up.

@@ -1,0 +1,162 @@
+// Spanish is the source text in index.html and app.js. Each entry is: Spanish: [English, Japanese].
+const TEXT = {
+  // Page and head
+  'Achievement Helper: tus logros de Steam pendientes, con guía': ['Achievement Helper: your missing Steam achievements, with a guide', 'Achievement Helper：Steamの未解除実績をガイド付きで'],
+  'App gratuita para Windows que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.': ['Free Windows app that separates the Steam achievements you are missing and finds a guide for each one, with links to its sources.', 'Steamの未解除実績を整理し、出典リンク付きのガイドを探す無料のWindowsアプリ。'],
+  'Saltar al contenido': ['Skip to content', '本文へ移動'],
+  'Proyecto': ['Project', 'プロジェクト'],
+  'Versiones': ['Releases', 'リリース'],
+  'Informar de un fallo': ['Report a bug', '不具合を報告'],
+  'Idioma de la página': ['Page language', 'ページの言語'],
+
+  // List
+  'Biblioteca': ['Library', 'ライブラリ'],
+  'Buscar en esta página': ['Search this page', 'ページ内を検索'],
+  'Funciones': ['Features', '機能'],
+  'Guías con fuentes': ['Guides with sources', '出典付きガイド'],
+  'Logros faltantes': ['Missing achievements', '未解除の実績'],
+  'Modo Mini': ['Mini mode', 'ミニモード'],
+  'Comparar con un amigo': ['Compare with a friend', 'フレンドと比較'],
+  'Exportar a Markdown': ['Export to Markdown', 'Markdownに書き出し'],
+  'Resumen con IA': ['AI summary', 'AI要約'],
+  'Ayuda': ['Help', 'ヘルプ'],
+  'Primeros pasos': ['Getting started', 'はじめに'],
+  'Instalador o portable': ['Installer or portable', 'インストーラー版とポータブル版'],
+  'El aviso de Windows': ['The Windows warning', 'Windowsの警告について'],
+  'Dónde quedan tus claves': ['Where your keys are kept', 'キーの保存場所'],
+  'Nada coincide con la búsqueda.': ['Nothing matches your search.', '一致する項目がありません。'],
+
+  // Cover and install bar
+  'Los logros que te faltan, con su guía al lado': ['The achievements you are missing, with the guide beside them', '足りない実績を、ガイドと並べて'],
+  'Lee tu perfil de Steam, separa los logros pendientes y busca cómo conseguir cada uno.': ['It reads your Steam profile, separates what is left to unlock and finds out how to get each one.', 'Steamプロフィールを読み込み、未解除の実績を整理して、それぞれの取り方を探します。'],
+  'Instalar': ['Install', 'インストール'],
+  'Descargar portable': ['Download portable', 'ポータブル版'],
+  'Precio': ['Price', '価格'],
+  'Gratis': ['Free', '無料'],
+  'API key': ['API key', 'APIキー'],
+  'Opcional': ['Optional', '任意'],
+  'Idioma de la app': ['App language', 'アプリの言語'],
+  'Español': ['Spanish', 'スペイン語'],
+  'Sistema': ['System', 'OS'],
+  'Windows 10 y 11': ['Windows 10 and 11', 'Windows 10 / 11'],
+  'Móvil': ['Mobile', 'モバイル'],
+  'Próximamente para macOS': ['Coming soon to macOS', 'macOS版は近日公開'],
+  'Próximamente para Linux': ['Coming soon to Linux', 'Linux版は近日公開'],
+  'Por ahora solo hay versión para Windows.': ['Only the Windows version is available for now.', '現在はWindows版のみです。'],
+  'Ábrela en tu PC': ['Open it on your PC', 'PCで開いてください'],
+  'Achievement Helper es una app para Windows.': ['Achievement Helper is a Windows app.', 'Achievement HelperはWindows用アプリです。'],
+
+  // Guides
+  'Cada logro, con sus pasos y sus fuentes': ['Every achievement, with its steps and sources', '実績ごとに手順と出典を表示'],
+  'La app busca en las guías de Steam Community, en español y en inglés, y en webs públicas. Te muestra los pasos y el enlace de donde salieron.': ['The app searches Steam Community guides, in Spanish and English, and public websites. It shows you the steps and a link to where they came from.', 'Steamコミュニティのガイド（スペイン語と英語）と公開サイトを検索し、手順と元のリンクを表示します。'],
+  'Si no basta, abre búsquedas ya preparadas en YouTube y SteamHunters.': ['If that is not enough, open ready-made searches on YouTube and SteamHunters.', '足りないときは、YouTubeやSteamHuntersの検索をすぐに開けます。'],
+  'Leyenda oculta': ['Hidden legend', '隠された伝説'],
+  '4.2% de los jugadores': ['4.2% of players', 'プレイヤーの4.2%'],
+  'Cómo conseguirlo': ['How to get it', '取り方'],
+  'Ve al templo norte.': ['Go to the northern temple.', '北の神殿へ行く。'],
+  'Derrota al jefe sin usar pociones.': ['Beat the boss without using potions.', 'ポーションを使わずにボスを倒す。'],
+  'Fuentes': ['Sources', '出典'],
+  'Guía de logros': ['Achievement guide', '実績ガイド'],
+  'Wiki pública': ['Public wiki', '公開Wiki'],
+
+  // Missing achievements
+  'Primero lo que te falta': ['What you are missing comes first', '足りないものから先に'],
+  'Los logros se separan en faltantes, desbloqueados y todos. Ordénalos por rareza para empezar por los fáciles o ir directo a los raros.': ['Achievements are split into missing, unlocked and all. Sort them by rarity to start with the easy ones or go straight for the rare ones.', '実績は「未解除」「解除済み」「すべて」に分かれます。レア度で並べ替えて、簡単なものからでも、レアなものからでも始められます。'],
+  'Fija los importantes y márcalos como perdibles, multijugador o DLC.': ['Pin the important ones and tag them as missable, multiplayer or DLC.', '大事な実績は固定し、「取り逃し注意」「マルチプレイ」「DLC」のタグを付けられます。'],
+  'Faltantes (11)': ['Missing (11)', '未解除 (11)'],
+  'Desbloqueados (31)': ['Unlocked (31)', '解除済み (31)'],
+  'Todos (42)': ['All (42)', 'すべて (42)'],
+  'Coleccionista': ['Collector', 'コレクター'],
+  'Reúne todas las reliquias': ['Gather every relic', 'すべての遺物を集める'],
+  'Sin dejar rastro': ['Without a trace', '痕跡を残さず'],
+  'Perdible': ['Missable', '取り逃し注意'],
+  'Raro, oculto': ['Rare, hidden', 'レア、隠し'],
+
+  // Mini mode
+  'Una ventana pequeña mientras juegas': ['A small window while you play', 'プレイ中は小さなウィンドウで'],
+  'El modo Mini oculta la lista de juegos. Con Flotante, la ventana se queda siempre encima.': ['Mini mode hides the game list. With Floating on, the window always stays on top.', 'ミニモードではゲーム一覧を隠します。「フローティング」をオンにすると、常に手前に表示されます。'],
+  'Con Auto 60s, los logros se actualizan solos cada minuto.': ['With Auto 60s, achievements refresh by themselves every minute.', '「Auto 60s」をオンにすると、実績が1分ごとに自動で更新されます。'],
+  'Flotante': ['Floating', 'フローティング'],
+  'Primer paso': ['First step', '最初の一歩'],
+  'Desbloqueado': ['Unlocked', '解除済み'],
+  'Faltante': ['Missing', '未解除'],
+
+  // Friends
+  'Mira qué les falta a los dos': ['See what you are both missing', '二人とも未解除の実績を確認'],
+  'Pega el perfil de un amigo y compara el mismo juego logro por logro.': ['Paste a friend’s profile and compare the same game, achievement by achievement.', 'フレンドのプロフィールを貼り付けて、同じゲームの実績を一つずつ比べられます。'],
+  'La app cuenta cuántos les faltan a ambos, para que los busquen juntos.': ['The app counts how many you both lack, so you can hunt them together.', '二人とも未解除の数を表示するので、一緒に狙えます。'],
+  'Faltan a ambos: 1': ['Missing for both: 1', '二人とも未解除：1'],
+  'Logro': ['Achievement', '実績'],
+  'Tú': ['You', 'あなた'],
+  'Amigo': ['Friend', 'フレンド'],
+  'Sí': ['Yes', '済'],
+  'No': ['No', '未'],
+
+  // Export
+  'Tu lista pendiente, en un archivo': ['Your to-do list, in one file', '未解除リストを1つのファイルに'],
+  'Exporta los logros que te faltan a Markdown, con su rareza, su guía y sus fuentes.': ['Export the achievements you are missing to Markdown, with their rarity, guide and sources.', '未解除の実績を、レア度、ガイド、出典と一緒にMarkdownで書き出します。'],
+  'Ábrelo en Obsidian, GitHub o cualquier editor de texto.': ['Open it in Obsidian, GitHub or any text editor.', 'Obsidian、GitHub、または好きなテキストエディターで開けます。'],
+  'Ejemplo de archivo exportado': ['Example of an exported file', '書き出したファイルの例'],
+
+  // AI
+  'La IA solo entra si la activas': ['AI only steps in if you turn it on', 'AIは有効にしたときだけ動作'],
+  'Puede resumir las guías con Google Gemini, usando tu propia clave, o con Ollama en tu PC.': ['It can summarise guides with Google Gemini, using your own key, or with Ollama on your PC.', '自分のキーを使うGoogle Gemini、またはPC上のOllamaでガイドを要約できます。'],
+  'El resumen conserva los enlaces a las fuentes. Sin IA, la app funciona igual.': ['The summary keeps the source links. The app works just as well without AI.', '要約にも出典リンクが残ります。AIなしでもアプリは同じように使えます。'],
+  'Sin IA': ['No AI', 'AIなし'],
+  'Los pasos tal como están en la guía': ['The steps as written in the guide', 'ガイドの手順をそのまま表示'],
+  'Con tu clave de Google AI Studio': ['With your Google AI Studio key', 'Google AI Studioのキーを使用'],
+  'El modelo se ejecuta en tu equipo': ['The model runs on your computer', 'モデルは自分のPCで動作'],
+
+  // Help
+  'En Steam, pon en Público tu perfil y los detalles de juegos.': ['In Steam, set your profile and game details to Public.', 'Steamで、プロフィールとゲームの詳細を「公開」にします。'],
+  'Abre la app, pulsa «Configurar Cuenta Steam» y pega la URL de tu perfil.': ['Open the app, press “Configurar Cuenta Steam” (set up Steam account) and paste your profile URL.', 'アプリを開き、「Configurar Cuenta Steam」（Steamアカウントの設定）を押して、プロフィールのURLを貼り付けます。'],
+  'Elige un juego y selecciona un logro para ver su guía.': ['Choose a game and select an achievement to see its guide.', 'ゲームを選び、実績を選択するとガイドが表示されます。'],
+  'Los dos incluyen la misma app y no necesitan que instales .NET.': ['Both contain the same app, and neither needs you to install .NET.', 'どちらも中身は同じアプリで、.NETのインストールは不要です。'],
+  'El instalador crea accesos en el menú Inicio y no pide permisos de administrador. El portable es un solo archivo que ejecutas donde quieras.': ['The installer adds a Start menu shortcut and does not ask for administrator rights. The portable version is a single file you can run from anywhere.', 'インストーラー版はスタートメニューに追加され、管理者権限は不要です。ポータブル版は1つのファイルで、どこからでも実行できます。'],
+  'El ejecutable no está firmado, así que SmartScreen puede avisarte la primera vez.': ['The executable is not signed, so SmartScreen may warn you the first time.', '実行ファイルには署名がないため、初回にSmartScreenの警告が出ることがあります。'],
+  'Puedes comparar la descarga con el archivo SHA256SUMS.txt de': ['You can check your download against the SHA256SUMS.txt file in', 'ダウンロードしたファイルは、SHA256SUMS.txtと照合できます：'],
+  'la última versión': ['the latest release', '最新リリース'],
+  'En tu PC, cifradas con la protección de datos de Windows. La clave de Steam y la de Gemini son opcionales.': ['On your PC, encrypted with Windows data protection. The Steam and Gemini keys are both optional.', 'PC内に、Windowsのデータ保護機能で暗号化して保存されます。SteamとGeminiのキーはどちらも任意です。'],
+
+  // Page achievements
+  'Logros de esta página': ['Achievements on this page', 'このページの実績'],
+  'Abre las seis funciones para conseguirlos.': ['Open all six features to unlock them.', '6つの機能をすべて開くと解除されます。'],
+  'Logros conseguidos': ['Achievements unlocked', '解除した実績'],
+  'Conseguiste los seis.': ['You unlocked all six.', '6つすべて解除しました。'],
+  '{n} de 6 conseguidos.': ['{n} of 6 unlocked.', '6つ中{n}つ解除。'],
+  'Logro desbloqueado': ['Achievement unlocked', '実績を解除'],
+  'Página completada': ['Page completed', 'ページをコンプリート'],
+  'Proyecto independiente, sin relación con Valve. Steam es una marca de Valve Corporation.': ['Independent project, not affiliated with Valve. Steam is a trademark of Valve Corporation.', 'Valveとは無関係の個人プロジェクトです。SteamはValve Corporationの商標です。'],
+  'Hecho con': ['Made with', 'Made with'],
+  'por': ['by', 'by'],
+};
+
+const LANGS = ['es', 'en', 'ja'];
+let saved = null;
+try { saved = localStorage.getItem('lang'); } catch { /* storage blocked: detect every time */ }
+
+/** The saved choice, then the first supported browser language, then English. */
+export const lang = LANGS.includes(saved) ? saved
+  : (navigator.languages ?? [navigator.language]).map((l) => l.slice(0, 2).toLowerCase()).find((l) => LANGS.includes(l)) ?? 'en';
+
+export const t = (es) => (lang === 'es' ? es : TEXT[es]?.[LANGS.indexOf(lang) - 1] ?? es);
+
+export function setLang(value) {
+  try { localStorage.setItem('lang', value); } catch { /* the choice lasts until reload */ }
+  location.reload();
+}
+
+export function translatePage() {
+  document.documentElement.lang = lang;
+  if (lang === 'es') return;
+  const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const text = node.data.trim();
+    // The exported file is real app output, which is always in Spanish.
+    if (text && !node.parentElement.closest('pre, script, [data-lang]')) node.data = node.data.replace(text, () => t(text));
+  }
+  for (const attr of ['placeholder', 'aria-label', 'content']) {
+    for (const el of document.querySelectorAll(`[${attr}]`)) el.setAttribute(attr, t(el.getAttribute(attr)));
+  }
+}
