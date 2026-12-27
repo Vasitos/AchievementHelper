@@ -20,12 +20,12 @@ public sealed class AchievementGuideService
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _appGuideLocks = new();
     private Dictionary<string, AchievementGuide>? _persistedCache;
 
-    public AchievementGuideService(SteamService steamService, SettingsService settingsService)
+    public AchievementGuideService(SteamService steamService, SettingsService settingsService, HttpClient? aiHttp = null)
     {
         _steamService = steamService;
         _settingsService = settingsService;
         // Models take longer than Steam to answer, above all the free and the local ones.
-        _aiSummarizer = new AiGuideSummarizer(new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
+        _aiSummarizer = new AiGuideSummarizer(aiHttp ?? new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
     }
 
     public Task TestAiAsync(AppSettings settings, CancellationToken ct) => _aiSummarizer.TestAsync(settings, ct);
@@ -41,7 +41,7 @@ public sealed class AchievementGuideService
 
         var cacheKey = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
         if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language)
-            return cached;
+            return cached.AiFailed ? await SummarizeAndSaveAsync(cached, cacheKey, game, achievement, aiSettings, ct).ConfigureAwait(false) : cached;
 
         var candidateNames = BuildCandidateNames(achievement);
         var excerpts = new List<ExtractedGuideExcerpt>();
@@ -156,55 +156,46 @@ public sealed class AchievementGuideService
         }
 
         var fallbackLinks = BuildFallbackLinks(game, achievement);
-        var finalSummary = summaryBuilder.ToString().Trim();
-        bool isAiEnhanced = false;
-        string? aiNotice = null;
-
-        if (aiSettings is not null &&
-            !string.Equals(aiSettings.AiProvider, AiGuideSummarizer.ProviderNone, StringComparison.OrdinalIgnoreCase))
-        {
-            try
-            {
-                var aiSummary = await _aiSummarizer.TrySummarizeGuideAsync(
-                    aiSettings, game, achievement, hasExtracted ? finalSummary : string.Empty, ct).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(aiSummary))
-                {
-                    finalSummary = aiSummary;
-                    isAiEnhanced = true;
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (AiSummaryException ex)
-            {
-                // The guide without AI is still useful.
-                aiNotice = ex.Message;
-            }
-        }
-
         var result = new AchievementGuide
         {
             AchievementApiName = achievement.ApiName,
             Language = L.Language,
-            SummaryText = finalSummary,
+            SummaryText = summaryBuilder.ToString().Trim(),
             Sources = sources,
             FallbackSearchLinks = fallbackLinks,
             ImageUrls = imageUrls,
             FetchedAt = DateTimeOffset.Now,
-            HasExtractedContent = hasExtracted || isAiEnhanced,
-            IsAiEnhanced = isAiEnhanced,
-            AiNotice = aiNotice
+            HasExtractedContent = hasExtracted
         };
+        return await SummarizeAndSaveAsync(result, cacheKey, game, achievement, aiSettings, ct).ConfigureAwait(false);
+    }
 
-        if (result.HasExtractedContent)
+    private async Task<AchievementGuide> SummarizeAndSaveAsync(
+        AchievementGuide guide, string cacheKey, SteamGame game, AchievementItem achievement, AppSettings? aiSettings, CancellationToken ct)
+    {
+        if (aiSettings is not null)
         {
-            _persistedCache[cacheKey] = result;
-            await _settingsService.SaveGuideToCacheAsync(game.AppId, result, ct).ConfigureAwait(false);
+            try
+            {
+                var aiSummary = await _aiSummarizer.TrySummarizeGuideAsync(
+                    aiSettings, game, achievement, guide.HasExtractedContent ? guide.SummaryText : string.Empty, ct).ConfigureAwait(false);
+                if (aiSummary is not null)
+                    guide = guide with { SummaryText = aiSummary, HasExtractedContent = true, IsAiEnhanced = true, AiFailed = false, AiNotice = null };
+            }
+            catch (AiSummaryException ex)
+            {
+                // The guide without AI is still useful.
+                guide = guide with { AiFailed = true, AiNotice = ex.Message };
+            }
         }
 
-        return result;
+        if (guide.HasExtractedContent)
+        {
+            _persistedCache![cacheKey] = guide;
+            await _settingsService.SaveGuideToCacheAsync(game.AppId, guide, ct).ConfigureAwait(false);
+        }
+
+        return guide;
     }
 
     private async Task<List<ParsedGuideDetail>> GetOrLoadMasterGuidesAsync(int appId, CancellationToken ct)

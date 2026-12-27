@@ -77,7 +77,7 @@ const TEXT = {
   'El modo Mini oculta la lista de juegos. Con Flotante, la ventana se queda siempre encima.': ['Mini mode hides the game list. With On top enabled, the window always stays on top.', 'ミニモードではゲーム一覧を隠します。「最前面」をオンにすると、常に手前に表示されます。'],
   'Con Auto 60s, los logros se actualizan solos cada minuto.': ['With Auto 60s, achievements refresh by themselves every minute.', '「自動60秒」をオンにすると、実績が1分ごとに自動で更新されます。'],
   'Compatible con OpenAI': ['OpenAI-compatible', 'OpenAI互換'],
-  'Con la dirección y el modelo que elijas': ['With the address and model you choose', '好きなアドレスとモデルを使用'],
+  'Viene con Pollinations. Puedes poner otro': ['Comes with Pollinations. You can use another', '初期設定はPollinations。変更できます'],
   'Mini': ['Mini', 'ミニ'],
   'Auto 60s': ['Auto 60s', '自動60秒'],
   'Con tu clave. Tiene modelos gratis': ['With your key. It has free models', '自分のキーを使用。無料モデルあり'],
@@ -108,8 +108,9 @@ const TEXT = {
   'Ejemplo de archivo exportado': ['Example of an exported file', '書き出したファイルの例'],
 
   // AI
-  'La IA solo entra si la activas': ['AI only steps in if you turn it on', 'AIは有効にしたときだけ動作'],
-  'Puede resumir las guías con OpenRouter, Google Gemini, Ollama en tu PC o cualquier servicio compatible con OpenAI.': ['It can summarise guides with OpenRouter, Google Gemini, Ollama on your PC or any OpenAI-compatible service.', 'OpenRouter、Google Gemini、PC上のOllama、またはOpenAI互換のサービスでガイドを要約できます。'],
+  'La IA viene lista y la quitas cuando quieras': ['AI is ready to use, and you can turn it off', 'AIはすぐ使えて、いつでもオフにできる'],
+  'Las guías se resumen con Pollinations, gratis y sin clave, con una respuesta cada 45 segundos. Recibe el juego, el logro y los textos de la guía.': ['Guides are summarised with Pollinations, free and without a key, one answer every 45 seconds. It receives the game, the achievement and the text of the guide.', 'ガイドはPollinationsで要約します。無料でキー不要、回答は45秒に1回です。ゲーム、実績、ガイドの本文が送信されます。'],
+  'Puedes cambiarlo por OpenRouter, Google Gemini, Ollama en tu PC o cualquier servicio compatible con OpenAI.': ['You can switch to OpenRouter, Google Gemini, Ollama on your PC or any OpenAI-compatible service.', 'OpenRouter、Google Gemini、PC上のOllama、またはOpenAI互換のサービスに変更できます。'],
   'El resumen conserva los enlaces a las fuentes. Sin IA, la app funciona igual.': ['The summary keeps the source links. The app works just as well without AI.', '要約にも出典リンクが残ります。AIなしでもアプリは同じように使えます。'],
   'Sin IA': ['No AI', 'AIなし'],
   'Los pasos tal como están en la guía': ['The steps as written in the guide', 'ガイドの手順をそのまま表示'],

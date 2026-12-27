@@ -14,15 +14,15 @@ public sealed class AppSettings
     public string Language { get; set; } = string.Empty;
     public bool AutoUpdate { get; set; } = true;
 
-    // Optional AI summarizer settings
-    public string AiProvider { get; set; } = "Ninguno";
+    // Optional AI summarizer settings. A new user starts with Pollinations, which is free and needs no key.
+    public string AiProvider { get; set; } = "Compatible con OpenAI";
     public string GeminiApiKey { get; set; } = string.Empty;
     public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
     public string OpenRouterApiKey { get; set; } = string.Empty;
     public string OpenRouterModel { get; set; } = "openrouter/free";
-    public string OpenAiEndpoint { get; set; } = string.Empty;
+    public string OpenAiEndpoint { get; set; } = "https://text.pollinations.ai/v1";
     public string OpenAiApiKey { get; set; } = string.Empty;
-    public string OpenAiModel { get; set; } = string.Empty;
+    public string OpenAiModel { get; set; } = "openai-fast";
     public string OllamaEndpoint { get; set; } = "http://localhost:11434";
     public string OllamaModel { get; set; } = "llama3.2";
 }

@@ -46,7 +46,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
 - **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
 - **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
-- **Resumen con IA opcional**, con OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. Al guardar, la app comprueba que la conexión funciona.
+- **Resumen con IA opcional.** Viene con Pollinations, gratis y sin clave, que da una respuesta cada 45 segundos por red. Puedes desactivarlo o usar OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. Al guardar, la app comprueba que la conexión funciona.
 - **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en los ajustes.
 - **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en los ajustes.
 
@@ -58,7 +58,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 
 ## Privacidad
 
-Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Solo envía contenido al servicio de IA que elijas, y solo si activas el resumen con IA.
+Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Para resumir las guías envía el nombre del juego, el logro y los textos de la guía al servicio de IA elegido en los ajustes, que al principio es Pollinations. No envía tu cuenta ni tu perfil. Con «Ninguno» no envía nada a ninguna IA.
 
 ## Desarrollo
 

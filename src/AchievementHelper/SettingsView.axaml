@@ -222,6 +222,9 @@
                                                      AutomationProperties.Name="{l:T 'Dirección (URL base)'}"
                                                      PlaceholderText="https://api.openai.com/v1" />
                                             <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Sirve cualquier servicio compatible con OpenAI, como Groq, Mistral o LM Studio en tu PC.'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       IsVisible="{Binding OpenAiEndpoint, Converter={StaticResource StrEquals}, ConverterParameter=https://text.pollinations.ai/v1}"
+                                                       Text="{l:T 'Viene con Pollinations: gratis y sin clave, con una respuesta cada 45 segundos. Recibe el juego, el logro y los textos de la guía. Si no lo quieres, elige «Ninguno».'}" />
                                         </StackPanel>
                                         <StackPanel Spacing="6">
                                             <DockPanel>

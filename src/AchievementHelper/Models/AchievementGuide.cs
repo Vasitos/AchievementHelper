@@ -5,7 +5,7 @@ namespace AchievementHelper.Models;
 /// <summary>
 /// Extracted mini-guide and source links explaining how to unlock a Steam achievement.
 /// </summary>
-public sealed class AchievementGuide
+public sealed record AchievementGuide
 {
     public string AchievementApiName { get; init; } = string.Empty;
     /// <summary>Language of the app when it was made. Guides saved before the app had languages are in Spanish.</summary>
@@ -18,6 +18,8 @@ public sealed class AchievementGuide
     public DateTimeOffset FetchedAt { get; init; } = DateTimeOffset.Now;
     public bool HasExtractedContent { get; init; }
     public bool IsAiEnhanced { get; init; }
+    /// <summary>The AI could not answer, so it is asked again the next time the guide opens.</summary>
+    public bool AiFailed { get; init; }
     /// <summary>Why the AI made no summary. Not saved, because it can work the next time.</summary>
     [JsonIgnore]
     public string? AiNotice { get; init; }

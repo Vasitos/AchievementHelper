@@ -70,6 +70,7 @@ public static class Translations
         ["Modelo"] = ("Model", "モデル"),
         ["Nombre del modelo"] = ("Model name", "モデル名"),
         ["Sirve cualquier servicio compatible con OpenAI, como Groq, Mistral o LM Studio en tu PC."] = ("Any OpenAI-compatible service works, such as Groq, Mistral or LM Studio on your PC.", "Groq、Mistral、PC上のLM Studioなど、OpenAI互換のサービスを使えます。"),
+        ["Viene con Pollinations: gratis y sin clave, con una respuesta cada 45 segundos. Recibe el juego, el logro y los textos de la guía. Si no lo quieres, elige «Ninguno»."] = ("It comes with Pollinations: free, no key, one answer every 45 seconds. It receives the game, the achievement and the text of the guide. If you do not want it, choose \"None\".", "初期設定はPollinationsです。無料でキー不要、回答は45秒に1回です。ゲーム、実績、ガイドの本文が送信されます。使わない場合は「なし」を選んでください。"),
         ["Falta la API key de la IA. Añádela en los ajustes."] = ("The AI needs an API key. Add it in the settings.", "AIのAPIキーがありません。設定で追加してください。"),
         ["La dirección de la IA no es válida. Revísala en los ajustes."] = ("The address of the AI is not valid. Check it in the settings.", "AIのアドレスが無効です。設定を確認してください。"),
         ["Usa una dirección https: con http la API key viajaría sin cifrar."] = ("Use an https address: with http the API key would travel unencrypted.", "httpsのアドレスを使ってください。httpではAPIキーが暗号化されずに送信されます。"),

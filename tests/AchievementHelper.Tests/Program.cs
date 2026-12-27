@@ -906,6 +906,30 @@ RunTest("MainWindow offers the API key guide only when a key would help", () => 
     window.Close();
 }));
 
+RunTest("AI is on for a new user, stays off when removed and is asked again after a failure", () => InTempDirectory(dir =>
+{
+    var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var fresh = settings.LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(fresh.AiProvider == AiGuideSummarizer.ProviderOpenAiCompatible && AiGuideSummarizer.BuildChatUrl(fresh.OpenAiEndpoint, "").Contains("pollinations") && fresh.OpenAiModel.Length > 0, "A new user has no AI");
+    settings.SaveSettingsAsync(new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone }).GetAwaiter().GetResult();
+    Assert(settings.LoadSettingsAsync().GetAwaiter().GetResult().AiProvider == AiGuideSummarizer.ProviderNone, "The AI came back after it was removed");
+
+    settings.SaveGuideToCacheAsync(620, new AchievementGuide
+    {
+        AchievementApiName = "A", Language = L.Language, SummaryText = "Pasos", HasExtractedContent = true, AiFailed = true, Sources = [new GuideSourceLink()]
+    }).GetAwaiter().GetResult();
+    var handler = new RecordingHandler { Status = 402 };
+    AchievementGuide Open(AppSettings ai) => new AchievementGuideService(new SteamService(new EmptySteam()), settings, new HttpClient(handler))
+        .GetGuideForAchievementAsync(new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, aiSettings: ai).GetAwaiter().GetResult();
+
+    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, AiNotice.Length: > 0 }, "A failure must keep the guide");
+    handler.Status = 200;
+    handler.Body = """{ "choices": [ { "message": { "content": "Resumen" } } ] }""";
+    Assert(Open(fresh) is { SummaryText: "Resumen", IsAiEnhanced: true, AiFailed: false, Sources.Count: 1 }, "The AI was not asked again");
+    handler.Url = null;
+    Assert(Open(fresh).SummaryText == "Resumen" && handler.Url is null, "A finished summary must come from the cache");
+}));
+
 RunTest("MainViewModel tests the AI connection when it is saved", () => InTempDirectory(dir =>
 {
     var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

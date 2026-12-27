@@ -760,7 +760,7 @@ public sealed class MainViewModel : ObservableObject
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 TogglePinAchievementCommand.RaiseCanExecuteChanged();
                 TranslateGuideCommand.RaiseCanExecuteChanged();
-                if (value is not null && SelectedGame is not null && !value.HasGuide && !value.IsLoadingGuide)
+                if (value is not null && SelectedGame is not null && value.Guide is null or { AiFailed: true } && !value.IsLoadingGuide)
                     _ = LoadGuideForAchievementAsync(SelectedGame, value, forceRefresh: false);
             }
         }
@@ -1518,7 +1518,10 @@ public sealed class MainViewModel : ObservableObject
         SettingsTab = "account";
         ResolvedSteamId64 = string.Empty;
         ConnectedAccount = null;
-        AiProvider = AiGuideSummarizer.ProviderNone;
+        var defaults = new AppSettings();
+        AiProvider = defaults.AiProvider;
+        OpenAiEndpoint = defaults.OpenAiEndpoint;
+        OpenAiModel = defaults.OpenAiModel;
         GeminiApiKey = string.Empty;
         OpenRouterApiKey = string.Empty;
         OpenAiApiKey = string.Empty;
