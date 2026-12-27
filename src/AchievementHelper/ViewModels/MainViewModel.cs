@@ -270,6 +270,7 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _resolvedSteamId64, value))
                 OnPropertyChanged(nameof(HasConnectedProfile));
                 OnPropertyChanged(nameof(AccountTooltip));
+                OnPropertyChanged(nameof(ProfileUrl));
         }
     }
 
@@ -281,6 +282,8 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public bool HasConnectedProfile => !string.IsNullOrWhiteSpace(ResolvedSteamId64);
+
+    public string ProfileUrl => $"https://steamcommunity.com/profiles/{ResolvedSteamId64}";
 
     public string AccountTooltip => HasConnectedProfile
         ? L.T("Abrir los ajustes. Conectado con SteamID {0}", ResolvedSteamId64)

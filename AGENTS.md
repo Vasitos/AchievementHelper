@@ -12,7 +12,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
 ## Map
 
 - `src/AchievementHelper/`
-  - `ViewModels/MainViewModel.cs`: all UI state and commands. `MainWindow.axaml` binds to it.
+  - `ViewModels/MainViewModel.cs`: all UI state and commands. `MainWindow.axaml` binds to it. `SettingsView.axaml` is the settings dialog over it.
   - `Services/SteamService.cs`: Steam requests. Uses the Web API with a key, and public Community XML without one.
   - `Services/SteamApiParser.cs`, `SteamGuideHtmlParser.cs`, `WebSearchHtmlParser.cs`: pure parsers, no network.
   - `Services/LocalSteamLibraryService.cs`, `SteamStatsFileParser.cs`: accounts, games and achievements from the Steam client files. Used when Steam gives nothing online (no key, private profile).

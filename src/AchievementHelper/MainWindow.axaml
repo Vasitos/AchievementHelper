@@ -2,6 +2,7 @@
         xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="using:AchievementHelper.Controls"
+        xmlns:local="using:AchievementHelper"
         xmlns:l="using:AchievementHelper.Localization"
         xmlns:m="using:AchievementHelper.Models"
         xmlns:vm="using:AchievementHelper.ViewModels"
@@ -13,15 +14,8 @@
         MinWidth="{Binding WindowMinWidth}" MinHeight="620"
         WindowStartupLocation="CenterScreen">
 
-    <Window.Resources>
-        <!-- For options that the code keeps in Spanish -->
-        <DataTemplate x:Key="TranslatedOption" x:DataType="x:String">
-            <TextBlock Text="{Binding Converter={x:Static l:TranslateConverter.Instance}}" TextTrimming="CharacterEllipsis" />
-        </DataTemplate>
-    </Window.Resources>
-
     <!-- The container names are used by the width rules in Themes/SteamDarkStyles.axaml -->
-    <Grid Background="{StaticResource BgBrush}" RowDefinitions="Auto,Auto,Auto,*,Auto"
+    <Grid Background="{StaticResource BgBrush}" RowDefinitions="Auto,Auto,*,Auto"
           Container.Name="window" Container.Sizing="WidthAndHeight">
 
         <!-- Row 0: Header Bar -->
@@ -96,287 +90,8 @@
             </Grid>
         </Border>
 
-        <!-- Row 1: Settings -->
-        <Border Grid.Row="1"
-                IsVisible="{Binding IsSettingsExpanded}"
-                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
-                BoxShadow="{StaticResource CardShadow}">
-            <ScrollViewer Classes="settings">
-                <StackPanel Margin="18,8,18,14">
-                    <StackPanel Orientation="Horizontal" Spacing="20" Margin="0,0,0,12">
-                        <RadioButton GroupName="SettingsTabs"
-                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account, Mode=OneWay}"
-                                     Theme="{StaticResource TabButtonTheme}"
-                                     Foreground="{StaticResource AccentBrush}" Content="{l:T 'Cuenta de Steam'}"
-                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="account" />
-                        <RadioButton GroupName="SettingsTabs"
-                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai, Mode=OneWay}"
-                                     Theme="{StaticResource TabButtonTheme}"
-                                     Foreground="{StaticResource AccentBrush}" Content="{l:T 'Guías con IA'}"
-                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="ai" />
-                        <RadioButton GroupName="SettingsTabs"
-                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app, Mode=OneWay}"
-                                     Theme="{StaticResource TabButtonTheme}"
-                                     Foreground="{StaticResource AccentBrush}" Content="{l:T 'Aplicación'}"
-                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="app" />
-                    </StackPanel>
-
-                    <StackPanel IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account}">
-                        <!-- Accounts found on this computer -->
-                        <StackPanel Spacing="8" Margin="0,0,0,14" IsVisible="{Binding !!DetectedAccounts.Count}">
-                            <TextBlock Classes="label" Text="{l:T 'Cuentas de Steam en este PC'}" />
-                            <ItemsControl ItemsSource="{Binding DetectedAccounts}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <WrapPanel ItemSpacing="8" LineSpacing="8" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="m:SteamAccount">
-                                        <Button ctrl:Icon.Data="{StaticResource IconUser}"
-                                                MaxWidth="320"
-                                                AutomationProperties.Name="{Binding Name, StringFormat={l:T 'Usar la cuenta {0}'}}"
-                                                ToolTip.Tip="{Binding SteamId64, StringFormat={l:T 'Conectar con SteamID {0}'}}"
-                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).UseDetectedAccountCommand}"
-                                                CommandParameter="{Binding SteamId64}">
-                                            <TextBlock Text="{Binding Name, StringFormat={l:T 'Usar {0}'}}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-
-                        <Grid Classes="form" ColumnDefinitions="*,16,*,16,Auto" RowDefinitions="Auto,Auto,Auto">
-                            <StackPanel Spacing="5">
-                                <TextBlock Classes="label" Text="{l:T 'Perfil de Steam (URL, Vanity ID o SteamID64)'}" />
-                                <TextBox Text="{Binding SteamProfileInput}"
-                                         AutomationProperties.Name="{l:T 'Perfil de Steam'}"
-                                         PlaceholderText="{l:T 'Ej: https://steamcommunity.com/id/tu_usuario o 7656119...'}">
-                                    <TextBox.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding ConnectAndLoadGamesCommand}" />
-                                    </TextBox.KeyBindings>
-                                </TextBox>
-                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Si tu perfil es privado, la app usa los datos que Steam guarda en este PC.'}" />
-                            </StackPanel>
-
-                            <StackPanel Classes="second" Spacing="5">
-                                <DockPanel>
-                                    <Button Content="{l:T 'Cómo obtenerla'}"
-                                            DockPanel.Dock="Right"
-                                            ctrl:Icon.Data="{StaticResource IconExternal}"
-                                            Theme="{StaticResource LinkButtonTheme}"
-                                            Command="{Binding OpenUrlCommand}"
-                                            ToolTip.Tip="{l:T 'Abrir la guía paso a paso en la web'}"
-                                            CommandParameter="https://vasitos.github.io/AchievementHelper/#api-key" />
-                                    <TextBlock Classes="label" Text="{l:T 'Steam Web API Key (Opcional)'}" TextTrimming="CharacterEllipsis" />
-                                </DockPanel>
-                                <TextBox Text="{Binding SteamApiKey}"
-                                         AutomationProperties.Name="{l:T 'Steam Web API Key'}"
-                                         PasswordChar="●"
-                                         RevealPassword="{Binding ShowApiKeys}"
-                                         PlaceholderText="{l:T 'Opcional: para ver tu biblioteca completa'}">
-                                    <TextBox.InnerRightContent>
-                                        <ToggleButton Classes="icon"
-                                                      ctrl:Icon.Data="{StaticResource IconEye}"
-                                                      Theme="{StaticResource SegmentedToggleTheme}"
-                                                      IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
-                                                      AutomationProperties.Name="{l:T 'Mostrar claves API'}"
-                                                      ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
-                                    </TextBox.InnerRightContent>
-                                </TextBox>
-                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Con ella se carga tu biblioteca completa. Sin ella, la app usa los juegos que ya has jugado en este PC.'}" />
-                            </StackPanel>
-
-                            <Button Classes="connect"
-                                    Content="{l:T 'Conectar y cargar juegos'}"
-                                    Theme="{StaticResource PrimaryButtonTheme}"
-                                    Command="{Binding ConnectAndLoadGamesCommand}" />
-                        </Grid>
-                    </StackPanel>
-
-                    <StackPanel IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai}">
-                        <Grid Classes="form" ColumnDefinitions="200,16,*,16,Auto" RowDefinitions="Auto,Auto,Auto">
-                            <StackPanel Spacing="5">
-                                <TextBlock Classes="label" Text="{l:T 'Resumen con IA (Opcional)'}" />
-                                <ComboBox ItemsSource="{Binding AiProviderOptions}"
-                                          ItemTemplate="{StaticResource TranslatedOption}"
-                                          AutomationProperties.Name="{l:T 'Resumen con IA'}"
-                                          SelectedItem="{Binding AiProvider, Mode=TwoWay}" />
-                            </StackPanel>
-
-                            <!-- Gemini Fields -->
-                            <Grid Classes="second" IsVisible="{Binding IsGeminiSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12">
-                                <StackPanel Spacing="5">
-                                    <DockPanel>
-                                        <Button Content="{l:T 'Crear gratis'}"
-                                                DockPanel.Dock="Right"
-                                                ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                ToolTip.Tip="{l:T 'Crear una clave gratis en Google AI Studio'}"
-                                                Theme="{StaticResource LinkButtonTheme}"
-                                                Command="{Binding OpenUrlCommand}"
-                                                CommandParameter="https://aistudio.google.com/apikey" />
-                                        <TextBlock Classes="label" Text="{l:T 'Gemini API Key (nivel gratuito disponible)'}" TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                    <TextBox Text="{Binding GeminiApiKey}"
-                                             AutomationProperties.Name="{l:T 'Gemini API Key'}"
-                                             PasswordChar="●"
-                                             RevealPassword="{Binding ShowApiKeys}"
-                                             PlaceholderText="AIza..." />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="5">
-                                    <TextBlock Classes="label" Text="{l:T 'Modelo Gemini'}" />
-                                    <TextBox Text="{Binding GeminiModel}"
-                                             AutomationProperties.Name="{l:T 'Modelo Gemini'}"
-                                             PlaceholderText="gemini-3.1-flash-lite" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- OpenRouter Fields -->
-                            <Grid Classes="second" IsVisible="{Binding IsOpenRouterSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="5">
-                                <StackPanel Spacing="5">
-                                    <DockPanel>
-                                        <Button Content="{l:T 'Crear clave'}"
-                                                DockPanel.Dock="Right"
-                                                ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                ToolTip.Tip="{l:T 'Crear una clave en OpenRouter'}"
-                                                Theme="{StaticResource LinkButtonTheme}"
-                                                Command="{Binding OpenUrlCommand}"
-                                                CommandParameter="https://openrouter.ai/settings/keys" />
-                                        <TextBlock Classes="label" Text="{l:T 'OpenRouter API Key'}" TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                    <TextBox Text="{Binding OpenRouterApiKey}"
-                                             AutomationProperties.Name="{l:T 'OpenRouter API Key'}"
-                                             PasswordChar="●"
-                                             RevealPassword="{Binding ShowApiKeys}"
-                                             PlaceholderText="sk-or-..." />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="5">
-                                    <TextBlock Classes="label" Text="{l:T 'Modelo OpenRouter'}" />
-                                    <TextBox Text="{Binding OpenRouterModel}"
-                                             AutomationProperties.Name="{l:T 'Modelo OpenRouter'}"
-                                             ToolTip.Tip="{l:T 'openrouter/free elige un modelo gratis en cada consulta'}"
-                                             PlaceholderText="openrouter/free" />
-                                </StackPanel>
-                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" TextWrapping="Wrap" Text="{l:T 'Con una cuenta gratis y sin créditos puedes hacer 50 consultas al día a los modelos gratis.'}" />
-                            </Grid>
-
-                            <!-- Any service compatible with OpenAI -->
-                            <StackPanel Classes="second" Spacing="5" IsVisible="{Binding IsOpenAiCompatibleSelected}">
-                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-                                    <StackPanel Spacing="5">
-                                        <TextBlock Classes="label" Text="{l:T 'Dirección (URL base)'}" TextTrimming="CharacterEllipsis" />
-                                        <TextBox Text="{Binding OpenAiEndpoint}"
-                                                 AutomationProperties.Name="{l:T 'Dirección (URL base)'}"
-                                                 PlaceholderText="https://api.openai.com/v1" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Spacing="5">
-                                        <TextBlock Classes="label" Text="{l:T 'API key (opcional)'}" TextTrimming="CharacterEllipsis" />
-                                        <TextBox Text="{Binding OpenAiApiKey}"
-                                                 AutomationProperties.Name="{l:T 'API key (opcional)'}"
-                                                 PasswordChar="●"
-                                                 RevealPassword="{Binding ShowApiKeys}"
-                                                 PlaceholderText="sk-..." />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Spacing="5">
-                                        <TextBlock Classes="label" Text="{l:T 'Modelo'}" />
-                                        <TextBox Text="{Binding OpenAiModel}"
-                                                 AutomationProperties.Name="{l:T 'Modelo'}"
-                                                 PlaceholderText="{l:T 'Nombre del modelo'}" />
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Sirve cualquier servicio compatible con OpenAI, como Groq, Mistral o LM Studio en tu PC.'}" />
-                            </StackPanel>
-
-                            <!-- Ollama Fields -->
-                            <Grid Classes="second" IsVisible="{Binding IsOllamaSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12">
-                                <StackPanel Spacing="5">
-                                    <TextBlock Classes="label" Text="{l:T 'Endpoint de Ollama Local'}" />
-                                    <TextBox Text="{Binding OllamaEndpoint}"
-                                             AutomationProperties.Name="{l:T 'Endpoint de Ollama Local'}"
-                                             PlaceholderText="http://localhost:11434" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Spacing="5">
-                                    <TextBlock Classes="label" Text="{l:T 'Modelo Ollama'}" />
-                                    <TextBox Text="{Binding OllamaModel}"
-                                             AutomationProperties.Name="{l:T 'Modelo Ollama'}"
-                                             PlaceholderText="llama3.2" />
-                                </StackPanel>
-                            </Grid>
-
-                            <StackPanel Classes="actions" Orientation="Horizontal" Spacing="8">
-                                <ToggleButton Classes="icon"
-                                              ctrl:Icon.Data="{StaticResource IconEye}"
-                                              Theme="{StaticResource SegmentedToggleTheme}"
-                                              IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
-                                              AutomationProperties.Name="{l:T 'Mostrar claves API'}"
-                                              ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
-                                <Button Content="{l:T 'Guardar y probar'}"
-                                        ToolTip.Tip="{l:T 'Guarda los datos y hace una consulta corta para comprobar que la IA responde'}"
-                                        Theme="{StaticResource SecondaryButtonTheme}"
-                                        Command="{Binding SaveAiSettingsCommand}" />
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock Classes.warning="{Binding !IsAiConnected}" Classes.success="{Binding IsAiConnected}"
-                                   Margin="0,10,0,0" TextWrapping="Wrap"
-                                   Text="{Binding AiStatus}"
-                                   IsVisible="{Binding !!AiStatus.Length}"
-                                   AutomationProperties.LiveSetting="Polite" />
-                    </StackPanel>
-
-                    <StackPanel IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app}">
-                        <Grid Classes="form" ColumnDefinitions="220,24,*,16,Auto" RowDefinitions="Auto,Auto,Auto">
-                            <StackPanel Spacing="5">
-                                <TextBlock Classes="label" Text="{l:T 'Idioma'}" />
-                                <ComboBox ItemsSource="{Binding LanguageOptions}"
-                                          AutomationProperties.Name="{l:T 'Idioma'}"
-                                          SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}" />
-                            </StackPanel>
-
-                            <StackPanel Classes="second" Spacing="5">
-                                <TextBlock Classes="label" Text="{l:T 'Actualizaciones'}" />
-                                <WrapPanel ItemSpacing="12" LineSpacing="6">
-                                    <CheckBox Content="{l:T 'Actualizar la app automáticamente'}"
-                                              ToolTip.Tip="{l:T 'Descarga la versión nueva y la instala al cerrar la app'}"
-                                              IsChecked="{Binding AutoUpdate, Mode=TwoWay}" />
-                                    <Button Content="{l:T 'Buscar actualizaciones'}"
-                                            Theme="{StaticResource SecondaryButtonTheme}"
-                                            Command="{Binding CheckForUpdatesCommand}" />
-                                </WrapPanel>
-                                <WrapPanel ItemSpacing="12">
-                                    <TextBlock Classes="caption" Text="{Binding VersionText}" />
-                                    <TextBlock Classes="caption" Text="{Binding UpdateStatus}" TextWrapping="Wrap"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                </WrapPanel>
-                            </StackPanel>
-
-                            <Button Classes="actions" Content="{l:T 'Limpiar datos'}"
-                                    ctrl:Icon.Data="{StaticResource IconTrash}"
-                                    Theme="{StaticResource DangerButtonTheme}"
-                                    ToolTip.Tip="{l:T 'Borrar perfil, API Keys, caché, pines y etiquetas guardados en este PC'}">
-                                <Button.Flyout>
-                                    <Flyout Placement="BottomEdgeAlignedRight">
-                                        <StackPanel Spacing="10" MaxWidth="280">
-                                            <TextBlock Classes="label" Text="{l:T '¿Borrar todos los datos de este PC?'}" TextWrapping="Wrap" />
-                                            <TextBlock Classes="caption" TextWrapping="Wrap"
-                                                       Text="{l:T 'Se borran tu perfil, las API Keys, las guías guardadas y los pines y etiquetas. No se puede deshacer.'}" />
-                                            <Button Content="{l:T 'Borrar todo'}"
-                                                    ctrl:Icon.Data="{StaticResource IconTrash}"
-                                                    Theme="{StaticResource DangerButtonTheme}"
-                                                    HorizontalAlignment="Right"
-                                                    Command="{Binding ClearAllDataCommand}" />
-                                        </StackPanel>
-                                    </Flyout>
-                                </Button.Flyout>
-                            </Button>
-                        </Grid>
-                    </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
-        </Border>
-
-        <!-- Row 2: Dismissible Error Banner -->
-        <Border Grid.Row="2" Classes="danger"
+        <!-- Row 1: Dismissible Error Banner -->
+        <Border Grid.Row="1" Classes="danger"
                 IsVisible="{Binding HasError}"
                 BorderThickness="0,0,0,1"
                 Padding="18,6">
@@ -400,8 +115,8 @@
             </DockPanel>
         </Border>
 
-        <!-- Row 3: Game list and game page -->
-        <Grid x:Name="Workspace" Grid.Row="3" Background="{StaticResource PageBrush}">
+        <!-- Row 2: Game list and game page -->
+        <Grid x:Name="Workspace" Grid.Row="2" Background="{StaticResource PageBrush}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="250" MinWidth="230" MaxWidth="350" />
                 <ColumnDefinition Width="*" MinWidth="640" />
@@ -989,8 +704,8 @@
             </Grid>
         </Grid>
 
-        <!-- Row 4: Status Bar -->
-        <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,6">
+        <!-- Row 3: Status Bar -->
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,6">
             <DockPanel HorizontalSpacing="10">
                 <TextBlock DockPanel.Dock="Right" Classes="caption accent"
                            Text="{l:T 'Trabajando...'}"
@@ -1001,8 +716,11 @@
             </DockPanel>
         </Border>
 
+        <!-- Below the header and the error banner, which stay usable -->
+        <local:SettingsView Grid.Row="2" ZIndex="1" IsVisible="{Binding IsSettingsExpanded}" />
+
         <!-- Notification -->
-        <Border Grid.Row="3" Classes="toast" Classes.open="{Binding HasToast}"
+        <Border Grid.Row="2" Classes="toast" Classes.open="{Binding HasToast}"
                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16" Padding="14,12" ZIndex="2"
                 IsHitTestVisible="False" CornerRadius="{StaticResource Radius}"
                 Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"

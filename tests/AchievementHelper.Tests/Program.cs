@@ -758,7 +758,7 @@ RunTest($"MainWindow fits its minimum sizes and names every control ({language})
             var name = ControlAutomationPeer.CreatePeerForElement(control).GetName();
             Assert(name?.Any(char.IsLetter) == true, $"{control.GetType().Name} has no accessible name");
 
-            foreach (var area in control.GetVisualAncestors().Where(v => v == window || (v as Border)?.Classes.Contains("panel") == true))
+            foreach (var area in control.GetVisualAncestors().Where(v => v == window || v is Border b && (b.Classes.Contains("panel") || b.Classes.Contains("dialog"))))
             {
                 var left = control.TranslatePoint(default, area)!.Value.X;
                 Assert(left >= 0 && left + control.Bounds.Width <= area.Bounds.Width + 0.5, $"'{name}' is cut off at {window.Width} px");
@@ -767,6 +767,29 @@ RunTest($"MainWindow fits its minimum sizes and names every control ({language})
     }
     window.Close();
     L.Use(L.Spanish);
+}));
+
+RunTest("SettingsView opens from the profile and closes with Escape", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    viewModel.IsSettingsExpanded = false;
+    Dispatcher.UIThread.RunJobs();
+    var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
+    var profile = window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("account"));
+    Assert(!view.IsVisible, "The settings must start closed");
+
+    profile.Focus();
+    profile.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(view.IsVisible && view.IsKeyboardFocusWithin, "The keyboard must go into the settings");
+
+    window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!view.IsVisible && profile.IsFocused, "Escape must close the settings and give the focus back");
+    window.Close();
 }));
 
 RunTest("MainWindow connects with a detected account and keeps the API key", () => InTempDirectory(dir =>

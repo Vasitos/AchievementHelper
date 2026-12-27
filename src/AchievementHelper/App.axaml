@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:conv="using:AchievementHelper.Converters"
+             xmlns:l="using:AchievementHelper.Localization"
              x:Class="AchievementHelper.App"
              Name="Achievement Helper"
              RequestedThemeVariant="Dark">
@@ -11,6 +12,10 @@
                 <ResourceInclude Source="/Themes/SteamDarkTheme.axaml" />
             </ResourceDictionary.MergedDictionaries>
             <conv:StringEqualsConverter x:Key="StrEquals" />
+            <!-- For options that the code keeps in Spanish -->
+            <DataTemplate x:Key="TranslatedOption" x:DataType="x:String">
+                <TextBlock Text="{Binding Converter={x:Static l:TranslateConverter.Instance}}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
         </ResourceDictionary>
     </Application.Resources>
 
