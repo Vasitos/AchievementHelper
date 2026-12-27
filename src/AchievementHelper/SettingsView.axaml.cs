@@ -17,6 +17,12 @@ public sealed partial class SettingsView : UserControl
         Scrim.PointerPressed += (_, _) => (DataContext as MainViewModel)?.ToggleSettingsCommand.Execute(null);
     }
 
+    private async void OnModelsOpened(object? sender, EventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+            await viewModel.LoadAiModelsAsync();
+    }
+
     // The keyboard goes into the dialog when it opens and back to where it was when it closes.
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

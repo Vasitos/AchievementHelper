@@ -930,6 +930,93 @@ RunTest("AI is on for a new user, stays off when removed and is asked again afte
     Assert(Open(fresh).SummaryText == "Resumen" && handler.Url is null, "A finished summary must come from the cache");
 }));
 
+RunTest("AiGuideSummarizer reads the models of every service", () =>
+{
+    string Models(string json) => string.Join(",", AiGuideSummarizer.ParseModels(json));
+    Assert(Models("""{ "data": [ { "id": "z/paid" }, { "id": "b/x:free" }, { "id": "openrouter/free" }, { "id": "a/paid" } ] }""") == "openrouter/free,b/x:free,a/paid,z/paid", "The free models must be first");
+    Assert(Models("""{ "models": [ { "name": "models/gemini-a", "supportedGenerationMethods": [ "generateContent" ] }, { "name": "models/embed", "supportedGenerationMethods": [ "embedContent" ] } ] }""") == "gemini-a", "Gemini failed");
+    Assert(Models("""{ "models": [ { "name": "llama3.2:latest" } ] }""") == "llama3.2:latest", "Ollama failed");
+    Assert(Models("""[ { "name": "openai-fast" } ]""") == "openai-fast", "A plain list failed");
+    foreach (var bad in new[] { "", "**Welcome**", "{}", "[1]", """{ "data": null }""", """[ { "x": 1 } ]""" })
+        Assert(Models(bad) == "", $"'{bad}' is not a list of models");
+    Assert(AiGuideSummarizer.BuildModelsUrl("https://ai.example.com/v1/chat/completions", "K") == "https://ai.example.com/v1/models", "The full address failed");
+    Assert(AiGuideSummarizer.BuildModelsUrl(AppSettings.DefaultOpenAiEndpoint + "/", "") == "https://text.pollinations.ai/models", "The list of Pollinations failed");
+});
+
+RunTest("SettingsView lists the models and keeps the one that the user writes", () => InTempDirectory(dir =>
+{
+    var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    port.Start();
+    var address = $"http://localhost:{((System.Net.IPEndPoint)port.LocalEndpoint).Port}";
+    port.Stop();
+    using var server = new System.Net.HttpListener();
+    server.Prefixes.Add(address + "/");
+    server.Start();
+    _ = Task.Run(() =>
+    {
+        while (true)
+        {
+            System.Net.HttpListenerContext context;
+            try { context = server.GetContext(); }
+            catch { return; } // The test has ended.
+            context.Response.StatusCode = context.Request.RawUrl == "/v1/models" ? 200 : 404;
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{ "data": [ { "id": "model-b" }, { "id": "model-a" } ] }"""), willBlock: false);
+        }
+    });
+
+    var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settings.SaveSettingsAsync(new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone, OpenAiEndpoint = "", OpenAiModel = "" }).GetAwaiter().GetResult();
+    var viewModel = new MainViewModel(settings, new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    void Wait(Func<bool> until)
+    {
+        for (int i = 0; i < 500 && !until(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+    _ = viewModel.InitializeAsync();
+    Wait(() => viewModel.OpenAiModel.Length > 0);
+    Assert(viewModel.OpenAiEndpoint == AppSettings.DefaultOpenAiEndpoint && viewModel.OpenAiModel == AppSettings.DefaultOpenAiModel, "An empty service must get the default one");
+    Assert(viewModel.AiProvider == AiGuideSummarizer.ProviderNone, "The AI must stay off");
+
+    viewModel.IsSettingsExpanded = true;
+    viewModel.SettingsTab = "ai";
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+    viewModel.OpenAiEndpoint = address + "/v1";
+    Dispatcher.UIThread.RunJobs();
+    ComboBox Box() => window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.IsEditable && c.IsEffectivelyVisible);
+    Box().Text = "my-model";
+    Assert(viewModel.OpenAiModel == "my-model", "A written model was lost");
+
+    Box().IsDropDownOpen = true;
+    Wait(() => viewModel.AiModels.Count > 0);
+    Assert(viewModel.AiModels.SequenceEqual(["model-a", "model-b"]) && viewModel.OpenAiModel == "my-model" && Box().Text == "my-model", $"Opening the list left '{viewModel.OpenAiModel}' and {viewModel.AiModels.Count} models: {viewModel.AiStatus}");
+    Box().SelectedIndex = 1;
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.OpenAiModel == "model-b", "The chosen model was not used");
+    Box().IsDropDownOpen = false;
+
+    var others = (viewModel.GeminiModel, viewModel.OpenRouterModel, viewModel.OllamaModel);
+    foreach (var provider in new[] { AiGuideSummarizer.ProviderGemini, AiGuideSummarizer.ProviderOpenRouter, AiGuideSummarizer.ProviderOllama, AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOpenAiCompatible })
+    {
+        viewModel.AiProvider = provider;
+        Dispatcher.UIThread.RunJobs();
+    }
+    Assert(viewModel.AiModels.Count == 0 && viewModel.OpenAiModel == "model-b" && Box().Text == "model-b", $"Changing the service left '{viewModel.OpenAiModel}'");
+    Assert(others == (viewModel.GeminiModel, viewModel.OpenRouterModel, viewModel.OllamaModel), "Changing the service changed another model");
+
+    viewModel.OpenAiEndpoint = address + "/other";
+    Box().IsDropDownOpen = true;
+    Wait(() => viewModel.AiStatus.Contains("404"));
+    Assert(viewModel.AiStatus.Contains("404") && viewModel.OpenAiModel == "model-b", $"A failed list gave '{viewModel.AiStatus}'");
+    window.Close();
+}));
+
 RunTest("MainViewModel tests the AI connection when it is saved", () => InTempDirectory(dir =>
 {
     var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

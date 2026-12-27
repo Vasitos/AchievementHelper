@@ -30,6 +30,8 @@ public sealed class AchievementGuideService
 
     public Task TestAiAsync(AppSettings settings, CancellationToken ct) => _aiSummarizer.TestAsync(settings, ct);
 
+    public Task<IReadOnlyList<string>> ListAiModelsAsync(AppSettings settings, CancellationToken ct) => _aiSummarizer.ListModelsAsync(settings, ct);
+
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,

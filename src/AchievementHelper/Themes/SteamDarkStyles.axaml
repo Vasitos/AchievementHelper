@@ -196,6 +196,10 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
+    <!-- A service can have hundreds of models: the list must not cover the field that the user writes in -->
+    <Style Selector="ComboBox[IsEditable=True]">
+        <Setter Property="MaxDropDownHeight" Value="240" />
+    </Style>
     <Style Selector="CheckBox">
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
         <Setter Property="MinHeight" Value="24" />

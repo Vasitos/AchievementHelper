@@ -47,6 +47,59 @@ public sealed class AiGuideSummarizer
     /// <summary>Makes the shortest request to check the address, the key and the model. Throws <see cref="AiSummaryException"/> if one fails.</summary>
     public Task TestAsync(AppSettings settings, CancellationToken ct = default) => AskAsync(settings, "Responde solo: OK", ct);
 
+    /// <summary>Names of the models that the chosen service offers, the free ones first. Throws <see cref="AiSummaryException"/> when it gives none.</summary>
+    public async Task<IReadOnlyList<string>> ListModelsAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        var (url, key) = settings.AiProvider switch
+        {
+            ProviderGemini => ($"https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key={Uri.EscapeDataString(RequireKey(settings.GeminiApiKey))}", null),
+            ProviderOpenRouter => ("https://openrouter.ai/api/v1/models", null),
+            ProviderOpenAiCompatible => (BuildModelsUrl(settings.OpenAiEndpoint, settings.OpenAiApiKey), settings.OpenAiApiKey.Trim()),
+            ProviderOllama => (RequireHttpUrl(OrDefault(settings.OllamaEndpoint, "http://localhost:11434")) + "/api/tags", null),
+            _ => (string.Empty, (string?)null)
+        };
+        if (url.Length == 0)
+            return [];
+
+        var models = ParseModels(await SendAsync(HttpMethod.Get, url, null, key, ct).ConfigureAwait(false));
+        return models.Count > 0 ? models : throw new AiSummaryException(L.T("El servicio no dio su lista de modelos. Escribe el nombre del modelo."));
+    }
+
+    public static string BuildModelsUrl(string endpoint, string apiKey)
+    {
+        var url = BuildChatUrl(endpoint, apiKey)[..^"/chat/completions".Length];
+        // Pollinations takes /v1/models as a question for the AI and spends the free answer on it.
+        return url.Equals(AppSettings.DefaultOpenAiEndpoint, StringComparison.OrdinalIgnoreCase) ? "https://text.pollinations.ai/models" : url + "/models";
+    }
+
+    /// <summary>Reads { data: [{ id }] } of OpenAI, { models: [{ name }] } of Gemini and Ollama, and a plain list.</summary>
+    public static IReadOnlyList<string> ParseModels(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var list = doc.RootElement;
+            if (list.ValueKind == JsonValueKind.Object && !list.TryGetProperty("data", out list))
+                list = doc.RootElement.GetProperty("models");
+
+            var names = new List<string>();
+            foreach (var model in list.EnumerateArray())
+            {
+                // Gemini also lists models that only make embeddings or images.
+                if (model.TryGetProperty("supportedGenerationMethods", out var methods) && !methods.EnumerateArray().Any(m => m.GetString() == "generateContent"))
+                    continue;
+                var name = (model.TryGetProperty("id", out var id) ? id : model.GetProperty("name")).GetString();
+                if (!string.IsNullOrWhiteSpace(name))
+                    names.Add(name.StartsWith("models/", StringComparison.Ordinal) ? name["models/".Length..] : name);
+            }
+            return names.Distinct().OrderByDescending(n => n == DefaultOpenRouterModel).ThenByDescending(n => n.EndsWith(":free", StringComparison.Ordinal)).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return [];
+        }
+    }
+
     private async Task<string?> AskAsync(AppSettings settings, string prompt, CancellationToken ct)
     {
         string? text;
@@ -96,11 +149,13 @@ public sealed class AiGuideSummarizer
         return url.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) ? url : url + "/chat/completions";
     }
 
-    private async Task<string> PostAsync(string url, string json, string? apiKey, CancellationToken ct)
+    private Task<string> PostAsync(string url, string json, string? apiKey, CancellationToken ct) => SendAsync(HttpMethod.Post, url, json, apiKey, ct);
+
+    private async Task<string> SendAsync(HttpMethod method, string url, string? json, string? apiKey, CancellationToken ct)
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            using var request = new HttpRequestMessage(method, url) { Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json") };
             if (!string.IsNullOrEmpty(apiKey))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);

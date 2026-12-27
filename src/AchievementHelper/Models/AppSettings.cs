@@ -5,6 +5,9 @@ namespace AchievementHelper.Models;
 /// </summary>
 public sealed class AppSettings
 {
+    public const string DefaultOpenAiEndpoint = "https://text.pollinations.ai/v1";
+    public const string DefaultOpenAiModel = "openai-fast";
+
     public string SteamProfileInput { get; set; } = string.Empty;
     public string SteamApiKey { get; set; } = string.Empty;
     public int? LastSelectedAppId { get; set; }
@@ -20,9 +23,9 @@ public sealed class AppSettings
     public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
     public string OpenRouterApiKey { get; set; } = string.Empty;
     public string OpenRouterModel { get; set; } = "openrouter/free";
-    public string OpenAiEndpoint { get; set; } = "https://text.pollinations.ai/v1";
+    public string OpenAiEndpoint { get; set; } = DefaultOpenAiEndpoint;
     public string OpenAiApiKey { get; set; } = string.Empty;
-    public string OpenAiModel { get; set; } = "openai-fast";
+    public string OpenAiModel { get; set; } = DefaultOpenAiModel;
     public string OllamaEndpoint { get; set; } = "http://localhost:11434";
     public string OllamaModel { get; set; } = "llama3.2";
 }

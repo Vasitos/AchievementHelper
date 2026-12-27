@@ -205,10 +205,13 @@
                                             <DockPanel>
                                                 <TextBlock Classes="label" Text="{l:T 'Modelo OpenRouter'}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding OpenRouterModel}"
-                                                     AutomationProperties.Name="{l:T 'Modelo OpenRouter'}"
-                                                     ToolTip.Tip="{l:T 'openrouter/free elige un modelo gratis en cada consulta'}"
-                                                     PlaceholderText="openrouter/free" />
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OpenRouterModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo OpenRouter'}"
+                                                      ToolTip.Tip="{l:T 'openrouter/free elige un modelo gratis en cada consulta'}"
+                                                      PlaceholderText="openrouter/free" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -249,9 +252,12 @@
                                             <DockPanel>
                                                 <TextBlock Classes="label" Text="{l:T 'Modelo'}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding OpenAiModel}"
-                                                     AutomationProperties.Name="{l:T 'Modelo'}"
-                                                     PlaceholderText="{l:T 'Nombre del modelo'}" />
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OpenAiModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo'}"
+                                                      PlaceholderText="{l:T 'Nombre del modelo'}" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -287,9 +293,12 @@
                                             <DockPanel>
                                                 <TextBlock Classes="label" Text="{l:T 'Modelo Gemini'}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding GeminiModel}"
-                                                     AutomationProperties.Name="{l:T 'Modelo Gemini'}"
-                                                     PlaceholderText="gemini-3.1-flash-lite" />
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding GeminiModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo Gemini'}"
+                                                      PlaceholderText="gemini-3.1-flash-lite" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -307,9 +316,12 @@
                                             <DockPanel>
                                                 <TextBlock Classes="label" Text="{l:T 'Modelo Ollama'}" TextTrimming="CharacterEllipsis" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding OllamaModel}"
-                                                     AutomationProperties.Name="{l:T 'Modelo Ollama'}"
-                                                     PlaceholderText="llama3.2" />
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OllamaModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo Ollama'}"
+                                                      PlaceholderText="llama3.2" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

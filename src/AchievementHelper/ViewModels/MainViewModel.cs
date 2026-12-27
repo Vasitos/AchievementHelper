@@ -58,6 +58,8 @@ public sealed class MainViewModel : ObservableObject
     private string _aiStatus = string.Empty;
     private bool _isAiConnected;
     private CancellationTokenSource? _aiTestCts;
+    private CancellationTokenSource? _aiModelsCts;
+    private IReadOnlyList<string> _aiModels = [];
     private string _ollamaEndpoint = "http://localhost:11434";
     private string _ollamaModel = "llama3.2";
 
@@ -331,7 +333,53 @@ public sealed class MainViewModel : ObservableObject
         _aiTestCts?.Cancel();
         IsAiConnected = false;
         AiStatus = string.Empty;
+        if (propertyName is not (nameof(GeminiModel) or nameof(OpenRouterModel) or nameof(OpenAiModel) or nameof(OllamaModel)))
+        {
+            // Another service, address or key can have other models.
+            _aiModelsCts?.Cancel();
+            _aiModelsCts = null;
+            AiModels = [];
+        }
         return true;
+    }
+
+    /// <summary>Models of the chosen service. The user can also write one that is not here.</summary>
+    public IReadOnlyList<string> AiModels
+    {
+        get => _aiModels;
+        private set => SetProperty(ref _aiModels, value);
+    }
+
+    /// <summary>Asks for the models when the user opens the list, once for each service, address and key.</summary>
+    public async Task LoadAiModelsAsync()
+    {
+        if (AiModels.Count > 0 || _aiModelsCts is not null)
+            return;
+
+        var cts = _aiModelsCts = new CancellationTokenSource();
+        AiStatus = L.T("Buscando modelos...");
+        try
+        {
+            var models = await _guideService.ListAiModelsAsync(BuildCurrentSettings(), cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+            AiModels = models;
+            AiStatus = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+            // The user changed the service, which already removed the status.
+        }
+        catch (AiSummaryException ex)
+        {
+            if (!cts.IsCancellationRequested)
+                AiStatus = ex.Message;
+        }
+        finally
+        {
+            if (_aiModelsCts == cts)
+                _aiModelsCts = null;
+        }
     }
 
     public bool IsGeminiSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderGemini, StringComparison.OrdinalIgnoreCase);
@@ -821,9 +869,10 @@ public sealed class MainViewModel : ObservableObject
         OllamaModel = string.IsNullOrWhiteSpace(settings.OllamaModel) ? "llama3.2" : settings.OllamaModel;
 
         OpenRouterApiKey = settings.OpenRouterApiKey;
-        OpenAiEndpoint = settings.OpenAiEndpoint;
+        var hasOpenAi = !string.IsNullOrWhiteSpace(settings.OpenAiEndpoint) || !string.IsNullOrWhiteSpace(settings.OpenAiApiKey);
+        OpenAiEndpoint = hasOpenAi ? settings.OpenAiEndpoint : AppSettings.DefaultOpenAiEndpoint;
         OpenAiApiKey = settings.OpenAiApiKey;
-        OpenAiModel = settings.OpenAiModel;
+        OpenAiModel = hasOpenAi ? settings.OpenAiModel : AppSettings.DefaultOpenAiModel;
         OpenRouterModel = string.IsNullOrWhiteSpace(settings.OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : settings.OpenRouterModel;
         AutoUpdate = settings.AutoUpdate;
         LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
