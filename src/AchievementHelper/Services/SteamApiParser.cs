@@ -313,8 +313,7 @@ public static class SteamApiParser
 
     public static void ApplyStatProgressToAchievements(
         IList<AchievementItem> items,
-        IReadOnlyDictionary<string, double> userStats,
-        string? descriptionTextFallback = null)
+        IReadOnlyDictionary<string, double> userStats)
     {
         if (items.Count == 0 || userStats.Count == 0)
             return;
@@ -335,9 +334,9 @@ public static class SteamApiParser
             if (!statVal.HasValue)
                 continue;
 
-            // Infer target number from description (e.g. "100 enemies", "50 veces")
-            var m = System.Text.RegularExpressions.Regex.Match(item.Description ?? string.Empty, @"\b(\d{1,6})\b");
-            if (m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double target) && target > 1)
+            // Infer target number from description (e.g. "100 enemies", "50 veces", "10.000 pasos", "10,000 steps")
+            var m = Regex.Match(item.Description ?? string.Empty, @"\b(?:\d{1,3}(?:[.,\s]\d{3})+|\d{1,6})\b");
+            if (m.Success && double.TryParse(Regex.Replace(m.Value, @"\D", string.Empty), NumberStyles.None, CultureInfo.InvariantCulture, out double target) && target > 1)
             {
                 item.ProgressCurrent = Math.Min(statVal.Value, target);
                 item.ProgressMax = target;
@@ -425,7 +424,7 @@ public static class SteamApiParser
             statsXmlEs.Contains("<html", StringComparison.OrdinalIgnoreCase) ||
             !statsXmlEs.Contains("<playerstats", StringComparison.OrdinalIgnoreCase))
         {
-            throw new SteamDataException(L.T("Este juego no tiene logros registrados en Steam o sus estadísticas no están disponibles."));
+            throw new SteamDataException(L.T("Steam no entregó los logros de este juego. Algunos juegos solo los dan con una Steam Web API Key."));
         }
 
         XDocument docEs;

@@ -484,7 +484,7 @@ RunTest("SteamApiParser sanitizes unescaped ampersands in Steam Community XML", 
     }
     catch (SteamDataException ex)
     {
-        threwFriendlyNoStats = ex.Message.Contains("no tiene logros", StringComparison.OrdinalIgnoreCase);
+        threwFriendlyNoStats = ex.Message.Contains("API Key", StringComparison.OrdinalIgnoreCase);
     }
     Assert(threwFriendlyNoStats, "Expected friendly SteamDataException when Steam returns HTML for game without achievements");
 });
@@ -683,6 +683,102 @@ RunTest("SteamArtwork finds the pictures of newer games with one request", () =>
     foreach (var bad in new[] { "", "[]", "{}", """{ "response": { "store_items": [] } }""", """{ "response": { "store_items": [ { "success": 15 } ] } }""", """{ "response": { "store_items": [ { "assets": { "asset_url_format": 1 } } ] } }""" })
         Assert(SteamApiParser.ParseStoreArtworkJson(bad).Count == 0, $"'{bad}' has no pictures");
 });
+
+RunTest("SteamGuideHtmlParser matches complete words only", () =>
+{
+    int Hits(string title, string name, string line = "Texto sin relación con el logro.") => SteamGuideHtmlParser.FindAchievementExcerptsInGuide(
+        new ParsedGuideDetail("1", "Guía", "https://steamcommunity.com/x", [new SteamGuideSection("s", title, "", line + "\nHabla con el herrero y termina su encargo.")]), [name]).Count;
+
+    Assert(Hits("Tesoro del norte", "Oro") == 0 && Hits("Otros", "Oro", "Busca el tesoro") == 0, "A piece of a word is not the achievement");
+    Assert(Hits("1.Oro", "Oro") == 1 && Hits("Logro: Oro!", "Oro") == 1 && Hits("El tesoro y el oro", "Oro") == 1 && Hits("Otros", "Oro", "3) Oro - secreto") == 1, "A complete word was not found");
+    Assert(Hits("Dont Look Back", "Don't Look Back") == 1 && Hits("金トロフィー獲得", "トロフィー") == 1, "Apostrophes or Japanese failed");
+    Assert(Hits("Cualquiera", "???") == 0, "A name with only symbols matched everything");
+});
+
+RunTest("SteamApiParser reads goals with thousands separators", () =>
+{
+    double? Goal(string description)
+    {
+        var items = new List<AchievementItem> { new() { ApiName = "KILLS", Description = description } };
+        SteamApiParser.ApplyStatProgressToAchievements(items, new Dictionary<string, double> { ["KILLS"] = 4200 });
+        return items[0].ProgressMax;
+    }
+    foreach (var text in new[] { "Elimina 10.000 enemigos", "Kill 10,000 enemies", "Elimina 10 000 enemigos", "Elimina 10\u00A0000 enemigos", "Elimina 10000 enemigos" })
+        Assert(Goal(text) == 10000, $"'{text}' gave {Goal(text)}");
+    Assert(Goal("Gana 1.000.000 de monedas") == 1000000 && Goal("Gana 50 veces.") == 50 && Goal("Termina el juego") is null, "Another goal failed");
+});
+
+RunTest("SettingsService never loses notes or writes a key that it cannot encrypt", () => InTempDirectory(dir =>
+{
+    var service = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var path = Path.Combine(dir, "achievement_notes.json");
+    void Pin(string name) => service.SaveNoteAsync(1, name, new AchievementNote { IsPinned = true }).GetAwaiter().GetResult();
+    int Notes() => service.LoadNotesAsync().GetAwaiter().GetResult().Count;
+    Pin("A");
+    Pin("B");
+    Assert(Notes() == 2 && !File.Exists(path + ".tmp"), "The notes were not saved");
+
+    File.WriteAllText(path, """{ "1:A": { "IsPinned": true }, "1:B" """);
+    Assert(Notes() == 0, "A damaged file must not stop the app");
+    Pin("C");
+    Assert(Notes() == 1 && File.ReadAllText(path + ".bak").Contains("1:B"), "The damaged file must be kept in a copy");
+
+    Assert(service.SaveSettingsAsync(new AppSettings { SteamApiKey = "OLD" }).GetAwaiter().GetResult(), "The settings were not saved");
+    var broken = new SettingsService(dir, new BrokenProtector());
+    Assert(!broken.SaveSettingsAsync(new AppSettings { SteamApiKey = "NEW" }).GetAwaiter().GetResult(), "The failure must be reported");
+    Assert(!File.ReadAllText(Path.Combine(dir, "settings.json")).Contains("NEW") && service.LoadSettingsAsync().GetAwaiter().GetResult().SteamApiKey == "OLD", "The old key was lost, or the new one was written in plain text");
+
+    service.ClearAllDataAsync().GetAwaiter().GetResult();
+    Assert(!File.Exists(path) && !File.Exists(path + ".bak"), "Clearing the data must also remove the copy");
+}));
+
+RunTest("SteamService finds games whose name is a number", () =>
+{
+    var details = """{"2048":{"success":false}}""";
+    var hits = """{ "items": [ { "id": 674310, "name": "THE 2048" } ] }""";
+    List<SteamGame> Search() => new SteamService(new FakeSteam((url, _) => Task.FromResult(url.Contains("appdetails") ? details : hits))).SearchSteamStoreGamesAsync("2048").GetAwaiter().GetResult();
+    Assert(Search() is [{ AppId: 674310 }], "The game was not found by name");
+    details = """{"2048":{"success":true,"data":{"name":"Exact"}}}""";
+    Assert(Search() is [{ AppId: 2048, Name: "Exact" }, { AppId: 674310 }], "The AppID must be first");
+    (details, hits) = ("""{"2048":{"success":false}}""", """{ "items": [] }""");
+    Assert(Search() is [{ AppId: 2048 }], "An AppID out of the store must still open");
+});
+
+RunTest("AchievementGuideService asks again after a cancelled or failed load", () => InTempDirectory(dir =>
+{
+    const string list = """<a href="https://steamcommunity.com/sharedfiles/filedetails/?id=77"><div class="workshopItemTitle">Guía</div></a>""";
+    const string detail = """<div class="workshopItemTitle">Guía 100%</div><div class="subSection detailBox" id="5"><div class="subSectionTitle">Oro</div><div class="subSectionDesc">Habla con el herrero y termina su encargo.</div><div style="clear: both"></div></div>""";
+    Assert(SteamGuideHtmlParser.ParseGuideSearchResults(list).Count == 1 && SteamGuideHtmlParser.ParseGuideDetailSections(detail, "https://x/?id=77").Sections.Count == 1, "The sample pages are wrong");
+
+    string mode = "wait";
+    var asked = new TaskCompletionSource();
+    var steam = new SteamService(new FakeSteam(async (url, ct) =>
+    {
+        if (mode == "wait")
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+        if (mode == "fail")
+            throw new HttpRequestException("offline");
+        // Only the general guides answer: they are the ones that were lost.
+        return url.Contains("id=77") ? detail : url.Contains("searchText=logros") || url.Contains("requiredtags") ? list : "";
+    }));
+    var guides = new AchievementGuideService(steam, new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))));
+    Task<AchievementGuide> Open(CancellationToken ct = default) => guides.GetGuideForAchievementAsync(new SteamGame { AppId = 5, Name = "Juego" }, new AchievementItem { ApiName = "GOLD", DisplayName = "Oro" }, ct: ct);
+
+    using var cts = new CancellationTokenSource();
+    var first = Open(cts.Token);
+    asked.Task.Wait(5000);
+    cts.Cancel();
+    try { first.GetAwaiter().GetResult(); Assert(false, "A cancelled load must not give a guide"); }
+    catch (OperationCanceledException) { }
+
+    mode = "fail";
+    Assert(!Open().GetAwaiter().GetResult().HasExtractedContent, "Without a connection there is no guide");
+    mode = "ok";
+    Assert(Open().GetAwaiter().GetResult() is { HasExtractedContent: true } guide && guide.SummaryText.Contains("herrero"), "The guides of the game were lost until the app closes");
+}));
 
 RunTest("RemoteImage only loads http and https addresses", () =>
 {
@@ -1096,6 +1192,80 @@ RunTest("MainViewModel tests the AI connection when it is saved", () => InTempDi
     Assert(!viewModel.IsAiConnected && viewModel.AiStatus.Length == 0, "The result of an old key must not be shown for the new one");
 }));
 
+RunTest("MainWindow keeps the open game and never mixes achievements", () => InTempDirectory(dir =>
+{
+    const string me = "76561198000000001";
+    string Xml(string name, bool unlocked = false) => $"<playerstats><privacyState>public</privacyState><achievements><achievement closed=\"{(unlocked ? 1 : 0)}\"><name>{name}</name><apiname>{name}</apiname><description>d</description></achievement><achievement closed=\"0\"><name>{name}2</name><apiname>{name}2</apiname><description>d</description></achievement></achievements></playerstats>";
+    var answers = new Dictionary<int, Func<CancellationToken, Task<string>>> { [1] = _ => Task.FromResult(Xml("UNO")), [2] = async ct => { await Task.Delay(Timeout.Infinite, ct); return ""; } };
+    var steam = new SteamService(new FakeSteam((url, ct) => Regex.Match(url, @"/stats/(\d+)/") is { Success: true } m ? answers[int.Parse(m.Groups[1].Value)](ct) : Task.FromResult("")));
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), steam, new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    typeof(MainViewModel).GetProperty("ResolvedSteamId64")!.SetValue(viewModel, me);
+    typeof(MainViewModel).GetField("_userLibraryGames", flags)!.SetValue(viewModel, new List<SteamGame> { new() { AppId = 1, Name = "Portal" }, new() { AppId = 2, Name = "Balatro" } });
+    void Wait(Func<bool> until)
+    {
+        for (int i = 0; i < 300 && !until(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+    void Search(string text)
+    {
+        viewModel.GameSearchQuery = text;
+        Dispatcher.UIThread.RunJobs();
+    }
+    Task Refresh() => (Task)typeof(MainViewModel).GetMethod("LoadAchievementsForSelectedGameAsync", flags)!.Invoke(viewModel, [viewModel.SelectedGame, true])!;
+
+    Search(" ");
+    var list = window.GetVisualDescendants().OfType<ListBox>().First(l => l.ItemsSource == viewModel.DisplayedGames);
+    var portal = viewModel.DisplayedGames.Single(g => g.AppId == 1);
+    list.SelectedItem = portal;
+    Wait(() => viewModel.TotalCount == 2 && !viewModel.IsBusyAchievements);
+    Assert(viewModel.SelectedGame == portal && viewModel.TotalCount == 2, $"The game did not open: {viewModel.ErrorMessage}");
+
+    var achievement = viewModel.SelectedAchievement;
+    Search("port");
+    Assert(viewModel.SelectedGame == portal && list.SelectedItem == portal && viewModel.SelectedAchievement == achievement, "A search closed the open game");
+    Search("bala");
+    Assert(viewModel.SelectedGame == portal && viewModel.TotalCount == 2 && viewModel.DisplayedGames.Count == 1, "A search without the open game closed it");
+    Search("");
+    Assert(viewModel.SelectedGame == portal && list.SelectedItem == portal, "The open game was not marked again");
+
+    // Automatic refresh
+    foreach (var item in viewModel.DisplayedAchievements)
+        item.FriendUnlocked = true;
+    answers[1] = _ => throw new HttpRequestException("offline");
+    var failing = Refresh();
+    Wait(() => failing.IsCompleted);
+    Assert(viewModel.TotalCount == 2 && !viewModel.HasError && viewModel.StatusMessage.Contains("Se intentará de nuevo"), "A failed refresh removed the achievements");
+    answers[1] = _ => Task.FromResult(Xml("UNO", unlocked: true));
+    var working = Refresh();
+    Wait(() => working.IsCompleted);
+    Assert(viewModel.UnlockedCount == 1 && viewModel.DisplayedAchievements.All(a => a.FriendUnlocked == true) && viewModel.FriendComparisonSummary.Contains("2/2"), "The refresh lost the friend");
+
+    // A slow game
+    list.SelectedItem = viewModel.DisplayedGames.Single(g => g.AppId == 2);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsBusyAchievements && viewModel.TotalCount == 0 && viewModel.DisplayedAchievements.Count == 0 && viewModel.SelectedAchievement is null, "The achievements of the last game are still there");
+    answers[2] = _ => throw new TaskCanceledException("timeout");
+    list.SelectedItem = portal;
+    Wait(() => viewModel.TotalCount == 2 && !viewModel.IsBusyAchievements);
+    Assert(viewModel.TotalCount == 2 && !viewModel.HasError, "Going back to the first game failed");
+    list.SelectedItem = viewModel.DisplayedGames.Single(g => g.AppId == 2);
+    Wait(() => viewModel.HasError);
+    Assert(viewModel.ErrorMessage?.Contains("tardó demasiado") == true && !viewModel.IsBusyAchievements, $"A timeout gave '{viewModel.ErrorMessage}'");
+
+    viewModel.SelectGameCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.SelectedGame is null && list.SelectedItem is null, "The user must be able to close the game");
+    window.Close();
+}));
+
 RunTest("MainWindow opens a game from the home shelf and goes back", () => InTempDirectory(dir =>
 {
     var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
@@ -1250,6 +1420,18 @@ static class SteamFiles
 }
 
 /// <summary>Steam's answer without a key: a page instead of the library.</summary>
+sealed class FakeSteam(Func<string, CancellationToken, Task<string>> answer) : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        new() { Content = new StringContent(await answer(request.RequestUri!.AbsoluteUri, ct)) };
+}
+
+sealed class BrokenProtector : ISecretProtector
+{
+    public string Protect(string? plaintext) => throw new CryptographicException();
+    public string Unprotect(string? stored) => string.Empty;
+}
+
 sealed class EmptySteam : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>

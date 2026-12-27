@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace AchievementHelper.Services.Platform;
@@ -63,15 +64,11 @@ public sealed class DpapiSecretProtector : ISecretProtector
             inBlob.pbData = handle.AddrOfPinnedObject();
 
             if (!CryptProtectData(ref inBlob, nint.Zero, nint.Zero, nint.Zero, nint.Zero, 0, ref outBlob))
-                return trimmed;
+                throw new CryptographicException(Marshal.GetLastWin32Error());
 
             var protectedBytes = new byte[outBlob.cbData];
             Marshal.Copy(outBlob.pbData, protectedBytes, 0, outBlob.cbData);
             return Prefix + Convert.ToBase64String(protectedBytes);
-        }
-        catch
-        {
-            return trimmed;
         }
         finally
         {

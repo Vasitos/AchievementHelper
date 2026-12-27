@@ -630,7 +630,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (!SetProperty(ref _autoUpdate, value) || !_areSettingsLoaded)
                 return;
-            _ = _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+            _ = SaveSettingsAsync(BuildCurrentSettings());
             if (value)
             {
                 _ = CheckForUpdatesAsync();
@@ -666,7 +666,7 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task ChangeLanguageAsync()
     {
-        await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+        await SaveSettingsAsync(BuildCurrentSettings());
         // This ViewModel is replaced by a new one, so its background work must end.
         _achievementsCts?.Cancel();
         _guideCts?.Cancel();
@@ -692,15 +692,34 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedGame, value))
             {
                 OnPropertyChanged(nameof(HasSelectedGame));
+                OnPropertyChanged(nameof(ListedGame));
                 LaunchGameCommand.RaiseCanExecuteChanged();
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
                 ExportMissingGuidesCommand.RaiseCanExecuteChanged();
                 CompareWithFriendCommand.RaiseCanExecuteChanged();
                 ClearFriendComparison();
+                // The achievements of the last game must not be seen, pinned or given a guide as if they were of this one.
+                _achievementsCts?.Cancel();
+                IsBusyAchievements = false;
+                SelectedAchievement = null;
+                _allAchievements = [];
+                NotifyAchievementSummaryChanged();
+                ApplyAchievementFilterAndSort();
                 if (value is not null)
                     _ = LoadAchievementsForSelectedGameAsync(value);
             }
+        }
+    }
+
+    /// <summary>The open game for the list, which clears its selection when a search hides it. The game stays open.</summary>
+    public SteamGame? ListedGame
+    {
+        get => SelectedGame is not null && DisplayedGames.Contains(SelectedGame) ? SelectedGame : null;
+        set
+        {
+            if (value is not null)
+                SelectedGame = value;
         }
     }
 
@@ -893,7 +912,8 @@ public sealed class MainViewModel : ObservableObject
             IsSettingsExpanded = false;
             await ConnectAndLoadGamesAsync();
 
-            if (settings.LastSelectedAppId is int lastAppId)
+            // The user can open a game from the saved list while Steam answers.
+            if (SelectedGame is null && settings.LastSelectedAppId is int lastAppId)
             {
                 var match = DisplayedGames.FirstOrDefault(g => g.AppId == lastAppId);
                 if (match is not null)
@@ -977,7 +997,7 @@ public sealed class MainViewModel : ObservableObject
             ResolvedSteamId64 = steamId;
             _ = LoadConnectedAccountAsync(steamId);
 
-            await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+            await SaveSettingsAsync(BuildCurrentSettings());
 
             _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
             var (games, isLocal) = await LoadGamesAsync(steamId);
@@ -988,7 +1008,11 @@ public sealed class MainViewModel : ObservableObject
 
             _isShowingStoreResults = false;
             OnPropertyChanged(nameof(IsShowingStoreResults));
+            // The account or the key can be another one, so the open game is loaded again.
+            var openAppId = SelectedGame?.AppId;
+            SelectedGame = null;
             ApplyGameFilter();
+            SelectedGame = DisplayedGames.FirstOrDefault(g => g.AppId == openAppId);
 
             // Without games the user still needs the settings: the API key or another account.
             IsSettingsExpanded = _userLibraryGames.Count == 0;
@@ -1097,10 +1121,7 @@ public sealed class MainViewModel : ObservableObject
         {
             var hits = await _steamService.SearchSteamStoreGamesAsync(GameSearchQuery);
             IsShowingStoreResults = true;
-            DisplayedGames.Clear();
-            foreach (var g in hits)
-                DisplayedGames.Add(g);
-            OnPropertyChanged(nameof(ShelfGames));
+            ReplaceDisplayedGames(hits);
 
             StatusMessage = hits.Count > 0
                 ? L.T("Se encontraron {0} juegos en Steam para '{1}'.", hits.Count, GameSearchQuery)
@@ -1122,9 +1143,18 @@ public sealed class MainViewModel : ObservableObject
         ApplyGameFilter();
     }
 
-    private void ApplyGameFilter()
+    private void ReplaceDisplayedGames(IEnumerable<SteamGame> games)
     {
         DisplayedGames.Clear();
+        OnPropertyChanged(nameof(ListedGame));
+        foreach (var g in games)
+            DisplayedGames.Add(g.AppId == SelectedGame?.AppId ? SelectedGame : g);
+        OnPropertyChanged(nameof(ListedGame));
+        OnPropertyChanged(nameof(ShelfGames));
+    }
+
+    private void ApplyGameFilter()
+    {
         var query = GameSearchQuery.Trim();
         IEnumerable<SteamGame> filtered = _userLibraryGames;
 
@@ -1138,9 +1168,7 @@ public sealed class MainViewModel : ObservableObject
                 g.AppId.ToString(CultureInfo.InvariantCulture).Contains(query, StringComparison.Ordinal));
         }
 
-        foreach (var g in filtered.OrderByDescending(g => g.IsInstalled).ThenByDescending(g => g.PlaytimeMinutes))
-            DisplayedGames.Add(g);
-        OnPropertyChanged(nameof(ShelfGames));
+        ReplaceDisplayedGames(filtered.OrderByDescending(g => g.IsInstalled).ThenByDescending(g => g.PlaytimeMinutes));
     }
 
     private void MarkInstalledGames(List<SteamGame> games)
@@ -1149,6 +1177,7 @@ public sealed class MainViewModel : ObservableObject
             g.IsInstalled = _installedAppIds.Contains(g.AppId);
     }
 
+    /// <param name="preserveSelection">For the automatic refresh: keeps what the user sees, also when Steam fails.</param>
     private async Task LoadAchievementsForSelectedGameAsync(SteamGame game, bool preserveSelection = false)
     {
         if (string.IsNullOrWhiteSpace(ResolvedSteamId64))
@@ -1161,12 +1190,10 @@ public sealed class MainViewModel : ObservableObject
         _achievementsCts = new CancellationTokenSource();
         var ct = _achievementsCts.Token;
 
-        ErrorMessage = null;
+        if (!preserveSelection)
+            ErrorMessage = null;
         IsBusyAchievements = true;
         StatusMessage = L.T("Descargando logros de {0}...", game.Name);
-        var prevApiName = preserveSelection ? SelectedAchievement?.ApiName : null;
-        if (!preserveSelection)
-            SelectedAchievement = null;
 
         try
         {
@@ -1188,10 +1215,21 @@ public sealed class MainViewModel : ObservableObject
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
+
+            // Read now: the user can choose another achievement or compare with a friend while Steam answers.
+            var prevApiName = preserveSelection ? SelectedAchievement?.ApiName : null;
+            var previous = _allAchievements.ToLookup(a => a.ApiName, StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+                item.FriendUnlocked = previous[item.ApiName].FirstOrDefault()?.FriendUnlocked;
+
+            ErrorMessage = null;
             _allAchievements = items;
             NotifyAchievementSummaryChanged();
+            UpdateFriendSummary();
 
-            await _settingsService.SaveSettingsAsync(BuildCurrentSettings(game), ct);
+            await SaveSettingsAsync(BuildCurrentSettings(game), ct);
+            ct.ThrowIfCancellationRequested();
 
             if (!preserveSelection)
                 SelectedTab = MissingCount > 0 ? AchievementFilterTab.Missing : AchievementFilterTab.Unlocked;
@@ -1208,22 +1246,27 @@ public sealed class MainViewModel : ObservableObject
             if (isLocal)
                 StatusMessage += L.T(" Datos de Steam en este PC.");
         }
-        catch (OperationCanceledException)
+        catch when (ct.IsCancellationRequested)
         {
             // Ignore superseded load
+        }
+        catch (Exception) when (preserveSelection)
+        {
+            StatusMessage = L.T("No se pudieron actualizar los logros de {0}. Se intentará de nuevo en un minuto.", game.Name);
         }
         catch (Exception ex)
         {
             _allAchievements = new List<AchievementItem>();
             NotifyAchievementSummaryChanged();
             ApplyAchievementFilterAndSort();
-            ErrorMessage = ex.Message;
+            ErrorMessage = ex is OperationCanceledException ? L.T("Steam tardó demasiado en responder. Inténtalo de nuevo.") : ex.Message;
             NeedsApiKey = ex is SteamDataException && string.IsNullOrWhiteSpace(SteamApiKey);
             StatusMessage = L.T("No se pudieron cargar los logros de {0}.", game.Name);
         }
         finally
         {
-            IsBusyAchievements = false;
+            if (!ct.IsCancellationRequested)
+                IsBusyAchievements = false;
         }
     }
 
@@ -1482,27 +1525,29 @@ public sealed class MainViewModel : ObservableObject
         StatusMessage = L.T("Comparando logros de {0} con '{1}'...", SelectedGame.Name, FriendProfileInput.Trim());
         try
         {
+            var game = SelectedGame;
             var friendId = await _steamService.ResolveSteamId64Async(FriendProfileInput, SteamApiKey);
-            var friendItems = await _steamService.GetGameAchievementsAsync(friendId, SelectedGame.AppId, SteamApiKey);
+            var friendItems = await _steamService.GetGameAchievementsAsync(friendId, game.AppId, SteamApiKey);
+            if (SelectedGame != game)
+                return;
             var lookup = friendItems.ToDictionary(a => a.ApiName, a => a.IsUnlocked, StringComparer.OrdinalIgnoreCase);
 
-            int friendUnlockedCount = 0;
-            int bothMissing = 0;
             foreach (var item in _allAchievements)
-            {
-                bool fUnlocked = lookup.TryGetValue(item.ApiName, out bool u) && u;
-                item.FriendUnlocked = fUnlocked;
-                if (fUnlocked) friendUnlockedCount++;
-                if (!item.IsUnlocked && !fUnlocked) bothMissing++;
-            }
+                item.FriendUnlocked = lookup.TryGetValue(item.ApiName, out bool unlocked) && unlocked;
 
-            FriendComparisonSummary = L.T("Amigo: {0}/{1} • Faltan a ambos: {2}", friendUnlockedCount, _allAchievements.Count, bothMissing);
+            UpdateFriendSummary();
             StatusMessage = L.T("Comparación completada ({0}).", FriendComparisonSummary);
         }
         catch (Exception ex)
         {
             ErrorMessage = L.T("No se pudo comparar con el amigo: {0}", ex.Message);
         }
+    }
+
+    private void UpdateFriendSummary()
+    {
+        if (_allAchievements.Any(a => a.HasFriendComparison))
+            FriendComparisonSummary = L.T("Amigo: {0}/{1} • Faltan a ambos: {2}", _allAchievements.Count(a => a.FriendUnlocked == true), _allAchievements.Count, _allAchievements.Count(a => !a.IsUnlocked && a.FriendUnlocked != true));
     }
 
     private void ClearFriendComparison()
@@ -1525,7 +1570,8 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task SaveAiSettingsAsync()
     {
-        await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+        if (!await SaveSettingsAsync(BuildCurrentSettings()))
+            return;
         ShowToast(L.T("Configuración de IA guardada"));
         if (AiProvider == AiGuideSummarizer.ProviderNone)
         {
@@ -1602,6 +1648,14 @@ public sealed class MainViewModel : ObservableObject
         ToastMessage = message;
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    private async Task<bool> SaveSettingsAsync(AppSettings settings, CancellationToken ct = default)
+    {
+        if (await _settingsService.SaveSettingsAsync(settings, ct))
+            return true;
+        ErrorMessage = L.T("No se pudieron cifrar tus API keys, así que los ajustes no se guardaron.");
+        return false;
     }
 
     private AppSettings BuildCurrentSettings(SteamGame? gameOverride = null)

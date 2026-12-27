@@ -135,19 +135,25 @@ public sealed class SteamService
             return new List<SteamGame>();
 
         var trimmed = query.Trim();
-        if (int.TryParse(trimmed, out int appId) && appId > 0)
-        {
-            var detailsUrl = $"https://store.steampowered.com/api/appdetails?appids={appId}&l={L.SteamLanguage}";
-            var detailsJson = await Http.GetStringAsync(detailsUrl, ct).ConfigureAwait(false);
-            var exactGame = SteamApiParser.ParseAppDetailsGame(detailsJson, appId);
-            return exactGame is not null
-                ? new List<SteamGame> { exactGame }
-                : new List<SteamGame> { new SteamGame { AppId = appId, Name = L.T("Juego Steam #{0}", appId) } };
-        }
-
         var searchUrl = $"https://store.steampowered.com/api/storesearch/?term={Uri.EscapeDataString(trimmed)}&l={L.SteamLanguage}&cc=US";
         var json = await Http.GetStringAsync(searchUrl, ct).ConfigureAwait(false);
-        return SteamApiParser.ParseStoreSearchJson(json);
+        var hits = SteamApiParser.ParseStoreSearchJson(json);
+
+        // A number can be an AppID or a name, such as "2048".
+        if (int.TryParse(trimmed, out int appId) && appId > 0)
+        {
+            var detailsJson = await TryGetStringAsync($"https://store.steampowered.com/api/appdetails?appids={appId}&l={L.SteamLanguage}", ct).ConfigureAwait(false);
+            var exactGame = detailsJson is null ? null : SteamApiParser.ParseAppDetailsGame(detailsJson, appId);
+            if (exactGame is null && hits.Count == 0)
+                exactGame = new SteamGame { AppId = appId, Name = L.T("Juego Steam #{0}", appId) };
+            if (exactGame is not null)
+            {
+                hits.RemoveAll(g => g.AppId == appId);
+                hits.Insert(0, exactGame);
+            }
+        }
+
+        return hits;
     }
 
     public async Task<List<AchievementItem>> GetGameAchievementsAsync(

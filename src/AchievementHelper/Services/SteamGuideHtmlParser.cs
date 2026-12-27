@@ -150,6 +150,7 @@ public static partial class SteamGuideHtmlParser
         var normalizedCandidates = candidateNames
             .Where(n => !string.IsNullOrWhiteSpace(n) && n.Trim().Length >= 2)
             .Select(n => (Raw: n.Trim(), Norm: NormalizeForSearch(n)))
+            .Where(x => x.Norm.Length > 0)
             .DistinctBy(x => x.Norm)
             .ToList();
 
@@ -171,7 +172,7 @@ public static partial class SteamGuideHtmlParser
             var titleHit = normalizedCandidates.FirstOrDefault(c =>
                 !string.IsNullOrEmpty(normTitle) &&
                 (normTitle.Equals(c.Norm, StringComparison.Ordinal) ||
-                 normTitle.Contains(c.Norm, StringComparison.Ordinal)));
+                 ContainsWords(normTitle, c.Norm)));
 
             if (!string.IsNullOrEmpty(titleHit.Norm))
             {
@@ -205,7 +206,7 @@ public static partial class SteamGuideHtmlParser
 
                 bool matchedLine = normalizedCandidates.Any(c =>
                     normLine.Equals(c.Norm, StringComparison.Ordinal) ||
-                    (lines[idx].Length <= 110 && normLine.Contains(c.Norm, StringComparison.Ordinal)));
+                    (lines[idx].Length <= 110 && ContainsWords(normLine, c.Norm)));
 
                 if (!matchedLine)
                     continue;
@@ -314,11 +315,26 @@ public static partial class SteamGuideHtmlParser
 
             if (char.IsLetterOrDigit(ch))
                 sb.Append(char.ToLowerInvariant(ch));
-            else if (char.IsWhiteSpace(ch) || ch == '-' || ch == '_')
-                sb.Append(' ');
+            else if (ch is not ('\'' or '’' or '‘' or '`' or '´'))
+                sb.Append(' '); // "1.Oro" is two words, but "Don't" and "Dont" are the same one.
         }
 
         return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+    }
+
+    /// <summary>Finds complete words in normalized texts: "oro" is in "conseguir oro", but not in "tesoro".</summary>
+    private static bool ContainsWords(string text, string words)
+    {
+        for (int at = text.IndexOf(words, StringComparison.Ordinal); at >= 0; at = text.IndexOf(words, at + 1, StringComparison.Ordinal))
+        {
+            int end = at + words.Length;
+            if ((at == 0 || IsWordLimit(text[at - 1], words[0])) && (end == text.Length || IsWordLimit(words[^1], text[end])))
+                return true;
+        }
+        return false;
+
+        // Japanese and other Asian languages do not separate their words with spaces.
+        static bool IsWordLimit(char left, char right) => left == ' ' || right == ' ' || left >= '\u1100' || right >= '\u1100';
     }
 
     private static bool LooksLikeNewAchievementHeader(string line)
