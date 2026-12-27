@@ -70,7 +70,7 @@ La web está en `docs/web` y no necesita compilación. La guía completa para co
 | --- | --- |
 | `fix:` o `perf:` | Parche (`1.3.2` → `1.3.3`) |
 | `feat:` | Menor (`1.3.2` → `1.4.0`) |
-| Pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
+| `feat!:` o pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No publica |
 
 ---

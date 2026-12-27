@@ -51,7 +51,7 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 | --- | --- |
 | `fix:`, `perf:` | Patch |
 | `feat:` | Minor |
-| Footer `BREAKING CHANGE: ...` | Major |
+| `feat!:`, `fix!:` or footer `BREAKING CHANGE: ...` | Major |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, `style:` | None |
 
 - Any other message publishes nothing.
