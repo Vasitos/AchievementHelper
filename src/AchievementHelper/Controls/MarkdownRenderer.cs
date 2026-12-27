@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace AchievementHelper.Controls;
@@ -36,8 +37,32 @@ public static partial class MarkdownRenderer
         if (d is not RichTextBox rtb)
             return;
 
+        rtb.PreviewMouseWheel -= ForwardMouseWheelToParent;
+        rtb.PreviewMouseWheel += ForwardMouseWheelToParent;
+
         var markdown = e.NewValue as string ?? string.Empty;
         rtb.Document = BuildFlowDocument(markdown);
+    }
+
+    private static void ForwardMouseWheelToParent(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not DependencyObject dep || e.Handled)
+            return;
+
+        e.Handled = true;
+        var parent = VisualTreeHelper.GetParent(dep);
+        while (parent is not null && parent is not ScrollViewer)
+            parent = VisualTreeHelper.GetParent(parent);
+
+        if (parent is UIElement target)
+        {
+            var args = new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+            {
+                RoutedEvent = UIElement.MouseWheelEvent,
+                Source = sender
+            };
+            target.RaiseEvent(args);
+        }
     }
 
     public static FlowDocument BuildFlowDocument(string markdown)

@@ -73,6 +73,7 @@ public sealed class MainViewModel : ObservableObject
     private string _friendComparisonSummary = string.Empty;
     private bool _isFriendCompareExpanded;
     private string _toastMessage = string.Empty;
+    private bool _showApiKeys;
     private AppUpdateInfo? _availableUpdate;
 
     public MainViewModel()
@@ -123,6 +124,12 @@ public sealed class MainViewModel : ObservableObject
         ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
         ToggleFriendCompareCommand = new RelayCommand(_ => IsFriendCompareExpanded = !IsFriendCompareExpanded);
         ClearAllDataCommand = new AsyncRelayCommand(ClearAllDataAsync);
+        DismissErrorCommand = new RelayCommand(_ => ErrorMessage = null);
+        ClearGameSearchCommand = new RelayCommand(_ =>
+        {
+            GameSearchQuery = string.Empty;
+            ShowLibraryGames();
+        });
         ClearAchievementFiltersCommand = new RelayCommand(_ => ClearAchievementFilters());
         OpenStorePageCommand = new RelayCommand(_ =>
         {
@@ -149,7 +156,7 @@ public sealed class MainViewModel : ObservableObject
         SetAchievementTagCommand = new RelayCommand(param => _ = SetSelectedAchievementTagAsync(param as string ?? string.Empty));
         CompareWithFriendCommand = new AsyncRelayCommand(CompareWithFriendAsync, () => SelectedGame is not null && !string.IsNullOrWhiteSpace(FriendProfileInput));
         ClearFriendComparisonCommand = new RelayCommand(_ => ClearFriendComparison());
-        TranslateGuideCommand = new RelayCommand(_ => TranslateSelectedGuide());
+        TranslateGuideCommand = new RelayCommand(_ => TranslateSelectedGuide(), _ => SelectedAchievement?.Guide is not null);
         OpenUrlCommand = new RelayCommand(param => OpenExternalUrl(param as string));
         CopyUrlCommand = new RelayCommand(param => CopyTextToClipboard(param as string));
     }
@@ -167,6 +174,8 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleAutoRefreshCommand { get; }
     public RelayCommand ToggleFriendCompareCommand { get; }
     public AsyncRelayCommand ClearAllDataCommand { get; }
+    public RelayCommand DismissErrorCommand { get; }
+    public RelayCommand ClearGameSearchCommand { get; }
     public RelayCommand ClearAchievementFiltersCommand { get; }
     public RelayCommand OpenStorePageCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
@@ -257,20 +266,36 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _ollamaModel, value);
     }
 
+    public bool ShowApiKeys
+    {
+        get => _showApiKeys;
+        set => SetProperty(ref _showApiKeys, value);
+    }
+
     public string GameSearchQuery
     {
         get => _gameSearchQuery;
         set
         {
-            if (SetProperty(ref _gameSearchQuery, value) && !_isShowingStoreResults)
-                ApplyGameFilter();
+            if (SetProperty(ref _gameSearchQuery, value))
+            {
+                OnPropertyChanged(nameof(HasGameSearchQuery));
+                if (!_isShowingStoreResults)
+                    ApplyGameFilter();
+            }
         }
     }
+
+    public bool HasGameSearchQuery => !string.IsNullOrWhiteSpace(GameSearchQuery) || IsShowingStoreResults;
 
     public bool IsShowingStoreResults
     {
         get => _isShowingStoreResults;
-        set => SetProperty(ref _isShowingStoreResults, value);
+        set
+        {
+            if (SetProperty(ref _isShowingStoreResults, value))
+                OnPropertyChanged(nameof(HasGameSearchQuery));
+        }
     }
 
     public bool OnlyInstalledGamesFilter
@@ -409,13 +434,21 @@ public sealed class MainViewModel : ObservableObject
     public bool IsBusyGames
     {
         get => _isBusyGames;
-        set => SetProperty(ref _isBusyGames, value);
+        set
+        {
+            if (SetProperty(ref _isBusyGames, value))
+                OnPropertyChanged(nameof(IsAnyBusy));
+        }
     }
 
     public bool IsBusyAchievements
     {
         get => _isBusyAchievements;
-        set => SetProperty(ref _isBusyAchievements, value);
+        set
+        {
+            if (SetProperty(ref _isBusyAchievements, value))
+                OnPropertyChanged(nameof(IsAnyBusy));
+        }
     }
 
     public bool IsBatchFetchingGuides
@@ -425,11 +458,14 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _isBatchFetchingGuides, value))
             {
+                OnPropertyChanged(nameof(IsAnyBusy));
                 FetchAllMissingGuidesCommand.RaiseCanExecuteChanged();
                 CancelBatchGuidesCommand.RaiseCanExecuteChanged();
             }
         }
     }
+
+    public bool IsAnyBusy => IsBusyGames || IsBusyAchievements || IsBatchFetchingGuides;
 
     public AchievementFilterTab SelectedTab
     {
@@ -496,6 +532,7 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(HasSelectedAchievement));
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 TogglePinAchievementCommand.RaiseCanExecuteChanged();
+                TranslateGuideCommand.RaiseCanExecuteChanged();
                 if (value is not null && SelectedGame is not null && !value.HasGuide && !value.IsLoadingGuide)
                     _ = LoadGuideForAchievementAsync(SelectedGame, value, forceRefresh: false);
             }
@@ -842,7 +879,10 @@ public sealed class MainViewModel : ObservableObject
         {
             var guide = await _guideService.GetGuideForAchievementAsync(game, achievement, forceRefresh, BuildCurrentSettings(), ct);
             if (!ct.IsCancellationRequested)
+            {
                 achievement.Guide = guide;
+                TranslateGuideCommand.RaiseCanExecuteChanged();
+            }
         }
         catch (OperationCanceledException)
         {

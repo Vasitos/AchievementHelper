@@ -13,6 +13,8 @@
             <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis" />
             <conv:NullToVisibilityConverter x:Key="NullToVis" />
             <conv:StringEqualsConverter x:Key="StrEquals" />
+            <conv:PositiveCountToVisibilityConverter x:Key="PosCountToVis" />
+            <conv:ZeroCountToVisibilityConverter x:Key="ZeroCountToVis" />
             <conv:SafeImageUrlConverter x:Key="SafeImageUrl" />
         </ResourceDictionary>
     </Application.Resources>

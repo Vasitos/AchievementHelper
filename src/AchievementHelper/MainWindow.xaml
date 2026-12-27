@@ -98,17 +98,30 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="2">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                            <TextBlock Text="Steam Web API Key (Opcional, recomendada)" FontWeight="SemiBold" />
-                            <Button Content="Obtener API Key ↗"
-                                    Style="{StaticResource LinkButtonStyle}"
-                                    FontSize="11" Margin="8,-2,0,0"
-                                    Command="{Binding OpenUrlCommand}"
-                                    CommandParameter="https://steamcommunity.com/dev/apikey" />
-                        </StackPanel>
-                        <TextBox Style="{StaticResource DarkTextBoxStyle}"
-                                 Text="{Binding SteamApiKey, UpdateSourceTrigger=PropertyChanged}"
-                                 Tag="Opcional: déjalo vacío para usar el modo XML público gratuito" />
+                        <DockPanel Margin="0,0,0,5">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                                <TextBlock Text="Steam Web API Key (Opcional, recomendada)" FontWeight="SemiBold" />
+                                <Button Content="Obtener API Key ↗"
+                                        Style="{StaticResource LinkButtonStyle}"
+                                        FontSize="11" Margin="8,-2,0,0"
+                                        Command="{Binding OpenUrlCommand}"
+                                        CommandParameter="https://steamcommunity.com/dev/apikey" />
+                            </StackPanel>
+                            <ToggleButton Content="👁"
+                                          DockPanel.Dock="Right"
+                                          IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
+                                          ToolTip="Mostrar u ocultar claves API"
+                                          Padding="6,1" FontSize="11" Margin="0,-2,0,0" />
+                        </DockPanel>
+                        <Grid>
+                            <PasswordBox Style="{StaticResource DarkPasswordBoxStyle}"
+                                         ctrl:PasswordBoxAssistant.BoundPassword="{Binding SteamApiKey, Mode=TwoWay}"
+                                         Visibility="{Binding ShowApiKeys, Converter={StaticResource InvBoolToVis}}" />
+                            <TextBox Style="{StaticResource DarkTextBoxStyle}"
+                                     Text="{Binding SteamApiKey, UpdateSourceTrigger=PropertyChanged}"
+                                     Visibility="{Binding ShowApiKeys, Converter={StaticResource BoolToVis}}"
+                                     Tag="Opcional: déjalo vacío para usar el modo XML público gratuito" />
+                        </Grid>
                         <TextBlock Text="Sin API Key funciona igual con perfiles públicos; con API Key carga más rápido."
                                    FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,0" />
                     </StackPanel>
@@ -155,9 +168,15 @@
                                             Command="{Binding OpenUrlCommand}"
                                             CommandParameter="https://aistudio.google.com/apikey" />
                                 </StackPanel>
-                                <TextBox Style="{StaticResource DarkTextBoxStyle}"
-                                         Text="{Binding GeminiApiKey, UpdateSourceTrigger=PropertyChanged}"
-                                         Tag="AIza..." />
+                                <Grid>
+                                    <PasswordBox Style="{StaticResource DarkPasswordBoxStyle}"
+                                                 ctrl:PasswordBoxAssistant.BoundPassword="{Binding GeminiApiKey, Mode=TwoWay}"
+                                                 Visibility="{Binding ShowApiKeys, Converter={StaticResource InvBoolToVis}}" />
+                                    <TextBox Style="{StaticResource DarkTextBoxStyle}"
+                                             Text="{Binding GeminiApiKey, UpdateSourceTrigger=PropertyChanged}"
+                                             Visibility="{Binding ShowApiKeys, Converter={StaticResource BoolToVis}}"
+                                             Tag="AIza..." />
+                                </Grid>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Modelo Gemini" FontWeight="SemiBold" Margin="0,0,0,5" />
@@ -204,12 +223,21 @@
             </StackPanel>
         </Border>
 
-        <!-- Row 2: Error Banner -->
+        <!-- Row 2: Dismissible Error Banner -->
         <Border Grid.Row="2"
                 Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"
                 Background="#3B1A1F" BorderBrush="{StaticResource DangerBrush}" BorderThickness="0,0,0,1"
                 Padding="18,8">
-            <TextBlock Text="{Binding ErrorMessage}" Foreground="#FECACA" TextWrapping="Wrap" />
+            <DockPanel>
+                <Button Content="✕"
+                        DockPanel.Dock="Right"
+                        Style="{StaticResource LinkButtonStyle}"
+                        Foreground="#FECACA"
+                        ToolTip="Cerrar aviso"
+                        Padding="6,0"
+                        Command="{Binding DismissErrorCommand}" />
+                <TextBlock Text="{Binding ErrorMessage}" Foreground="#FECACA" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
         </Border>
 
         <!-- Row 3: Main 3-Column Resizable Workspace -->
@@ -247,6 +275,7 @@
                     <Grid Grid.Row="1" Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="6" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
@@ -258,7 +287,14 @@
                                 <KeyBinding Key="Return" Command="{Binding SearchStoreGamesCommand}" />
                             </TextBox.InputBindings>
                         </TextBox>
-                        <Button Grid.Column="2"
+                        <Button Grid.Column="1"
+                                Content="✕"
+                                ToolTip="Limpiar búsqueda y volver a Mi biblioteca"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Padding="8,4" Margin="4,0,0,0"
+                                Visibility="{Binding HasGameSearchQuery, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding ClearGameSearchCommand}" />
+                        <Button Grid.Column="3"
                                 Content="Buscar"
                                 ToolTip="Buscar cualquier juego en Steam Store por nombre o AppID"
                                 Style="{StaticResource SecondaryButtonStyle}"
@@ -645,6 +681,19 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
+                        <!-- Empty Filter State -->
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                    Visibility="{Binding DisplayedAchievements.Count, Converter={StaticResource ZeroCountToVis}}">
+                            <TextBlock Text="Ningún logro coincide con los filtros actuales."
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="13" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                            <Button Content="Limpiar filtros"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    HorizontalAlignment="Center"
+                                    Visibility="{Binding HasActiveFilters, Converter={StaticResource BoolToVis}}"
+                                    Command="{Binding ClearAchievementFiltersCommand}" />
+                        </StackPanel>
+
                         <!-- Loading Overlay -->
                         <Border Visibility="{Binding IsBusyAchievements, Converter={StaticResource BoolToVis}}"
                                 Background="#CC121212" CornerRadius="8">
@@ -785,9 +834,10 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- Sources where info came from -->
-                                <TextBlock Text="Fuentes de donde se obtuvo la información" FontSize="13" FontWeight="Bold" Margin="0,0,0,6" />
-                                <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.Sources}" Margin="0,0,0,12">
+                                <!-- Sources where info came from (hidden if empty) -->
+                                <StackPanel Visibility="{Binding SelectedAchievement.Guide.Sources.Count, Converter={StaticResource PosCountToVis}, FallbackValue=Collapsed}">
+                                    <TextBlock Text="Fuentes de donde se obtuvo la información" FontSize="13" FontWeight="Bold" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.Sources}" Margin="0,0,0,12">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Background="{StaticResource CardBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,6">
@@ -812,6 +862,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                </StackPanel>
 
                                 <!-- Fallback / Quick Search Links -->
                                 <TextBlock Text="Búsquedas rápidas adicionales" FontSize="13" FontWeight="Bold" Margin="0,0,0,6" />
@@ -842,16 +893,21 @@
             </Border>
         </Grid>
 
-        <!-- Row 4: Status Bar + Floating Toast -->
+        <!-- Row 4: Status Bar + Busy Indicator + Floating Toast -->
         <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,6">
             <DockPanel>
                 <Border DockPanel.Dock="Right"
                         Visibility="{Binding HasToast, Converter={StaticResource BoolToVis}}"
                         Background="#1E3323" BorderBrush="{StaticResource SuccessBrush}" BorderThickness="1"
                         Effect="{StaticResource CardShadowEffect}"
-                        CornerRadius="4" Padding="10,2">
+                        CornerRadius="4" Padding="10,2" Margin="8,0,0,0">
                     <TextBlock Text="{Binding ToastMessage}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}" />
                 </Border>
+                <TextBlock DockPanel.Dock="Right"
+                           Text="⏳ Trabajando..."
+                           FontSize="11" Foreground="{StaticResource AccentBrush}"
+                           Visibility="{Binding IsAnyBusy, Converter={StaticResource BoolToVis}}"
+                           VerticalAlignment="Center" Margin="8,0,0,0" />
                 <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
             </DockPanel>
         </Border>
