@@ -73,6 +73,11 @@ La web está en `docs/web` y no necesita compilación. La guía completa para co
 | `feat!:` o pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No publica |
 
+## Contribuidores
+
+- [Miguel Zapata (@MiZapataa)](https://github.com/MiZapataa)
+- [Daves2126](https://github.com/Daves2126)
+
 ---
 
 Proyecto independiente, sin relación con Valve. Steam es una marca de Valve Corporation.
