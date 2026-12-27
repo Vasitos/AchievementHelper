@@ -42,8 +42,32 @@ jobs:
           $exe = "$env:LOCALAPPDATA\Programs\Achievement Helper\AchievementHelper.exe"
           $app = Start-Process $exe -PassThru
           Start-Sleep 10
+          $log = "$env:LOCALAPPDATA\AchievementHelper\crash.log"
+          if (Test-Path $log) { Get-Content $log }
           if ($app.HasExited) { throw "App closed on startup with code $($app.ExitCode)" }
           Stop-Process -Id $app.Id
+          if (Test-Path $log) { throw 'App logged an error on startup' }
+
+      - name: TEMP diagnose startup
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $log = "$env:LOCALAPPDATA\AchievementHelper\crash.log"
+          function Try-App($name, $exe) {
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $a = Start-Process $exe -PassThru; Start-Sleep 8
+            "=== $name exited=$($a.HasExited) code=$($a.ExitCode)"
+            if (Test-Path $log) { Get-Content $log -TotalCount 40 }
+            if (-not $a.HasExited) { Stop-Process -Id $a.Id }
+          }
+          gh release download -R ${{ github.repository }} -p '*-win-x64.exe' -D old
+          Try-App 'published release' (Get-Item old/*.exe).FullName
+          dotnet build src/AchievementHelper -c Release -o plain | Select-Object -Last 3
+          Try-App 'plain build' "$PWD/plain/AchievementHelper.exe"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='.NET Runtime'} -MaxEvents 3 -ErrorAction SilentlyContinue | ForEach-Object Message
+          exit 0
 
       - uses: actions/upload-artifact@v7
         with:
