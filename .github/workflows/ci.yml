@@ -3,6 +3,12 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    # Website-only pull requests are checked by pages.yml, without building the app.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'scripts/check-web.mjs'
+      - '.github/workflows/pages.yml'
 
 permissions:
   contents: read
