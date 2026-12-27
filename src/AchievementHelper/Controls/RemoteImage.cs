@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net;
+using AchievementHelper.Services;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -22,6 +24,8 @@ public static class RemoteImage
         Timeout = TimeSpan.FromSeconds(20),
         MaxResponseContentBufferSize = 20 * 1024 * 1024
     };
+
+    private static readonly SteamArtwork Artwork = new(Http);
 
     // Weak references: a big library must not keep every cover in memory.
     private static readonly ConcurrentDictionary<string, WeakReference<Bitmap>> Cache = new();
@@ -58,7 +62,7 @@ public static class RemoteImage
         image.SetValue(LoadProperty, cts);
         try
         {
-            var bytes = await Http.GetByteArrayAsync(url, cts.Token);
+            var bytes = await DownloadAsync(url, cts.Token);
             var bitmap = await Task.Run(() => new Bitmap(new MemoryStream(bytes)), cts.Token);
             Cache[url] = new WeakReference<Bitmap>(bitmap);
             if (!cts.IsCancellationRequested)
@@ -67,6 +71,20 @@ public static class RemoteImage
         catch
         {
             // A missing or damaged picture leaves the placeholder background.
+        }
+    }
+
+    private static async Task<byte[]> DownloadAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            return await Http.GetByteArrayAsync(url, ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            if (await Artwork.FindAsync(url, ct) is not { } found)
+                throw;
+            return await Http.GetByteArrayAsync(found, ct);
         }
     }
 }

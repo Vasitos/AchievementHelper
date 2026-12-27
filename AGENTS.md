@@ -15,6 +15,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
   - `ViewModels/MainViewModel.cs`: all UI state and commands. `MainWindow.axaml` binds to it. `SettingsView.axaml` is the settings dialog over it.
   - `Services/SteamService.cs`: Steam requests. Uses the Web API with a key, and public Community XML without one.
   - `Services/SteamApiParser.cs`, `SteamGuideHtmlParser.cs`, `WebSearchHtmlParser.cs`: pure parsers, no network.
+  - `Services/SteamArtwork.cs`: address of the pictures of newer games, asked by `RemoteImage` when the usual one gives 404.
   - `Services/LocalSteamLibraryService.cs`, `SteamStatsFileParser.cs`: accounts, games and achievements from the Steam client files. Used when Steam gives nothing online (no key, private profile).
   - `Services/AchievementGuideService.cs`: builds a guide from Steam Community guides and web results.
   - `Services/AiGuideSummarizer.cs`: optional summary with OpenRouter, any OpenAI-compatible service, Gemini or Ollama.

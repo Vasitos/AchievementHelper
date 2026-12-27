@@ -175,6 +175,29 @@ public static class SteamApiParser
         return result;
     }
 
+    /// <summary>Address of each picture of the first game, by its usual file name.</summary>
+    public static Dictionary<string, string> ParseStoreArtworkJson(string json)
+    {
+        var result = new Dictionary<string, string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var assets = doc.RootElement.GetProperty("response").GetProperty("store_items")[0].GetProperty("assets");
+            var format = assets.GetProperty("asset_url_format").GetString() ?? string.Empty;
+            foreach (var (file, asset) in new[] { ("header.jpg", "header"), ("library_600x900.jpg", "library_capsule"), ("library_hero.jpg", "library_hero") })
+            {
+                if (assets.TryGetProperty(asset, out var el) && el.GetString() is { Length: > 0 } path)
+                    result[file] = "https://shared.akamai.steamstatic.com/store_item_assets/" + format.Replace("${FILENAME}", path);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            // Removed games have no pictures: the placeholder stays.
+        }
+
+        return result;
+    }
+
     public static List<SteamGame> ParseStoreItemsJson(string? json)
     {
         var result = new List<SteamGame>();

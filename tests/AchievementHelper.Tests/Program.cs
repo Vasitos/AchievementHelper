@@ -665,6 +665,25 @@ RunTest("SteamStatsFileParser reads achievements and rejects damaged files", () 
     }
 });
 
+RunTest("SteamArtwork finds the pictures of newer games with one request", () =>
+{
+    var handler = new RecordingHandler { Status = 500 };
+    var artwork = new SteamArtwork(new HttpClient(handler));
+    string? Find(string url) => artwork.FindAsync(url).GetAwaiter().GetResult();
+    var game = new SteamGame { AppId = 3527290 };
+
+    Assert(Find(game.HeaderImageUrl) is null, "A failed request has no picture");
+    handler.Status = 200;
+    handler.Body = """{ "response": { "store_items": [ { "appid": 3527290, "assets": { "asset_url_format": "steam/apps/3527290/${FILENAME}?t=1", "header": "aa/header_alt.jpg", "library_capsule": "bb/library_capsule.jpg" } } ] } }""";
+    Assert(Find(game.HeaderImageUrl) == "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/aa/header_alt.jpg?t=1", "The header must be asked again after a failure");
+    handler.Url = null;
+    Assert(Find(game.CoverImageUrl)?.EndsWith("/bb/library_capsule.jpg?t=1") == true && Find(game.LogoImageUrl) is null && Find(game.HeroImageUrl) is null, "The other pictures failed");
+    Assert(Find("https://example.com/steam/apps/1/header.jpg") is null && handler.Url is null, "Only one request for each game, and none for other addresses");
+
+    foreach (var bad in new[] { "", "[]", "{}", """{ "response": { "store_items": [] } }""", """{ "response": { "store_items": [ { "success": 15 } ] } }""", """{ "response": { "store_items": [ { "assets": { "asset_url_format": 1 } } ] } }""" })
+        Assert(SteamApiParser.ParseStoreArtworkJson(bad).Count == 0, $"'{bad}' has no pictures");
+});
+
 RunTest("RemoteImage only loads http and https addresses", () =>
 {
     Assert(RemoteImage.IsSupportedUrl("https://example.com/a.png"), "https failed");
