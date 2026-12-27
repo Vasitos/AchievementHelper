@@ -10,10 +10,10 @@ if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 $portable = 'dist/AchievementHelper-Portable-x64.exe'
 $setup = 'dist/AchievementHelper-Setup-x64.exe'
 
+# Do not add EnableCompressionInSingleFile: WPF's DirectWriteForwarder.dll fails to load and the app never starts.
 dotnet publish src/AchievementHelper -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true `
   -p:DebugType=none `
   -p:Version=$Version `
   -o dist/app
