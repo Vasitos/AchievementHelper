@@ -1,7 +1,17 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using AchievementHelper;
 using AchievementHelper.Controls;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
+using AchievementHelper.Services.Platform;
+using AchievementHelper.ViewModels;
+using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 int passed = 0;
 int failed = 0;
@@ -267,12 +277,14 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     Assert(hiddenPrompt.Contains("ignora por completo si en Steam figura como logro oculto", StringComparison.OrdinalIgnoreCase), "Prompt should instruct AI to ignore hidden status");
 });
 
-RunTest("SecretProtector encrypts and decrypts API keys via Windows DPAPI", () =>
+if (OperatingSystem.IsWindows())
+RunTest("DpapiSecretProtector encrypts and decrypts API keys via Windows DPAPI", () =>
 {
-    var encrypted = SecretProtector.Protect("AIzaSyTestKey12345");
+    var protector = new DpapiSecretProtector();
+    var encrypted = protector.Protect("AIzaSyTestKey12345");
     Assert(encrypted.StartsWith("dpapi:", StringComparison.Ordinal), "Expected dpapi: prefix");
     Assert(!encrypted.Contains("AIzaSyTestKey12345", StringComparison.Ordinal), "Plaintext should not appear in protected string");
-    var decrypted = SecretProtector.Unprotect(encrypted);
+    var decrypted = protector.Unprotect(encrypted);
     Assert(decrypted == "AIzaSyTestKey12345", "DPAPI roundtrip failed");
 });
 
@@ -375,6 +387,271 @@ RunTest("SteamApiParser sanitizes unescaped ampersands in Steam Community XML", 
     Assert(threwFriendlyNoStats, "Expected friendly SteamDataException when Steam returns HTML for game without achievements");
 });
 
+RunTest("PlatformServices selects the adapters of each system and rejects unsupported ones", () =>
+{
+    var windows = PlatformServices.For(OSPlatform.Windows);
+    Assert(windows.Secrets.GetType().Name == "DpapiSecretProtector" && windows.SteamLocator.GetType().Name == "WindowsSteamLocator", "Windows adapters failed");
+
+    var linux = PlatformServices.For(OSPlatform.Linux);
+    Assert(linux.Secrets is LinuxSecretProtector && linux.SteamLocator is LinuxSteamLocator, "Linux adapters failed");
+
+    var expected = OperatingSystem.IsWindows() ? windows : linux;
+    Assert(PlatformServices.Create().Secrets.GetType() == expected.Secrets.GetType(), "Create must match the running system");
+
+    bool rejected = false;
+    try { PlatformServices.For(OSPlatform.OSX); }
+    catch (PlatformNotSupportedException) { rejected = true; }
+    Assert(rejected, "macOS must be rejected explicitly");
+});
+
+RunTest("LinuxSecretProtector encrypts with the keyring key", () => InTempDirectory(dir =>
+{
+    var keyring = new FakeKeyring();
+    var protector = new LinuxSecretProtector(keyring, Path.Combine(dir, "secret.key"));
+    var encrypted = protector.Protect("AIzaSyTestKey12345");
+    Assert(encrypted.StartsWith("keyring:", StringComparison.Ordinal) && !encrypted.Contains("AIzaSy", StringComparison.Ordinal), "Expected an encrypted keyring value");
+    Assert(encrypted != protector.Protect("AIzaSyTestKey12345"), "Each encryption needs its own nonce");
+    Assert(protector.Protect(encrypted) == encrypted, "A protected value must not be encrypted twice");
+    Assert(new LinuxSecretProtector(keyring, "unused").Unprotect(encrypted) == "AIzaSyTestKey12345", "Roundtrip failed");
+    Assert(!File.Exists(Path.Combine(dir, "secret.key")), "The key file is only for systems without a keyring");
+
+    var damaged = encrypted[..^8] + "AAAAAAA=";
+    Assert(protector.Unprotect(damaged).Length == 0 && protector.Unprotect("keyring:x").Length == 0, "Damaged values must be rejected");
+    Assert(protector.Unprotect("dpapi:AAAA").Length == 0, "A key copied from Windows must not be used as plain text");
+}));
+
+RunTest("LinuxSecretProtector falls back to a private key file without a keyring", () => InTempDirectory(dir =>
+{
+    var keyFile = Path.Combine(dir, "data", "secret.key");
+    var encrypted = new LinuxSecretProtector(new FakeKeyring { Available = false }, keyFile).Protect("AIzaSyTestKey12345");
+    Assert(encrypted.StartsWith("keyfile:", StringComparison.Ordinal) && !encrypted.Contains("AIzaSy", StringComparison.Ordinal), "Expected an encrypted key file value");
+
+    // A later start, now with a keyring, still reads it.
+    Assert(new LinuxSecretProtector(new FakeKeyring(), keyFile).Unprotect(encrypted) == "AIzaSyTestKey12345", "Key file roundtrip failed");
+    if (!OperatingSystem.IsWindows())
+    {
+        Assert(File.GetUnixFileMode(keyFile) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "Key file must be 0600");
+        Assert(File.GetUnixFileMode(Path.GetDirectoryName(keyFile)!) == (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute), "Folder must be 0700");
+    }
+}));
+
+RunTest("SettingsService keeps a stored API key while the keyring is locked", () => InTempDirectory(dir =>
+{
+    var keyring = new FakeKeyring();
+    SettingsService NewService() => new(dir, new LinuxSecretProtector(keyring, Path.Combine(dir, "secret.key")));
+    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123" }).GetAwaiter().GetResult();
+    var json = File.ReadAllText(Path.Combine(dir, "settings.json"));
+    Assert(!json.Contains("ABC123", StringComparison.Ordinal), "API key written in plain text");
+    if (!OperatingSystem.IsWindows())
+        Assert(File.GetUnixFileMode(Path.Combine(dir, "settings.json")) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "settings.json must be 0600");
+
+    keyring.Available = false;
+    var locked = NewService();
+    var settings = locked.LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(settings.SteamApiKey.Length == 0, "A locked keyring cannot return the key");
+    locked.SaveSettingsAsync(settings).GetAwaiter().GetResult();
+
+    keyring.Available = true;
+    var unlocked = NewService();
+    settings = unlocked.LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(settings.SteamApiKey == "ABC123", "Saving while locked erased the key");
+
+    settings.SteamApiKey = string.Empty;
+    unlocked.SaveSettingsAsync(settings).GetAwaiter().GetResult();
+    Assert(NewService().LoadSettingsAsync().GetAwaiter().GetResult().SteamApiKey.Length == 0, "The user must be able to remove the key");
+}));
+
+RunTest("LocalSteamLibraryService finds games in Linux Steam folders", () => InTempDirectory(home =>
+{
+    var dataHome = Path.Combine(home, ".local", "share");
+    void AddGame(string library, int appId)
+    {
+        var steamapps = Directory.CreateDirectory(Path.Combine(library, "steamapps")).FullName;
+        File.WriteAllText(Path.Combine(steamapps, $"appmanifest_{appId}.acf"), $"\"AppState\"\n{{\n\t\"appid\"\t\t\"{appId}\"\n\t\"name\"\t\t\"Game {appId}\"\n}}\n");
+    }
+
+    var native = Path.Combine(dataHome, "Steam");
+    AddGame(native, 620);
+    AddGame(Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"), 400);
+    AddGame(Path.Combine(home, "Games"), 70);
+    File.WriteAllText(Path.Combine(native, "steamapps", "libraryfolders.vdf"), $$"""
+    "libraryfolders"
+    {
+      "0" { "path" "{{native.Replace(@"\", @"\\")}}" }
+      "1" { "path" "{{Path.Combine(home, "Games").Replace(@"\", @"\\")}}" }
+    }
+    """);
+    if (!OperatingSystem.IsWindows())
+    {
+        Directory.CreateDirectory(Path.Combine(home, ".steam"));
+        Directory.CreateSymbolicLink(Path.Combine(home, ".steam", "steam"), native);
+    }
+
+    var locator = new LinuxSteamLocator(home, dataHome);
+    Assert(locator.FindSteamRoots().Count == 2, "Native and Flatpak roots expected once each");
+    var ids = LocalSteamLibraryService.GetInstalledAppIds(locator, out var names);
+    Assert(ids.SetEquals(new[] { 620, 400, 70 }) && names[70] == "Game 70", "Installed games failed");
+
+    const string vdf = """{ "path" "/mnt/Games" "path" "/mnt/games" }""";
+    Assert(LocalSteamLibraryService.ParseLibraryFoldersVdf(vdf, locator.PathComparer).Count == 2, "Linux paths are case-sensitive");
+    Assert(LocalSteamLibraryService.ParseLibraryFoldersVdf(vdf).Count == 1, "Windows paths are not");
+    Assert(new LinuxSteamLocator(Path.Combine(home, "none"), Path.Combine(home, "none")).FindSteamRoots().Count == 0, "Missing Steam must not fail");
+}));
+
+RunTest("RemoteImage only loads http and https addresses", () =>
+{
+    Assert(RemoteImage.IsSupportedUrl("https://example.com/a.png"), "https failed");
+    Assert(!RemoteImage.IsSupportedUrl("file:///etc/passwd") && !RemoteImage.IsSupportedUrl("") && !RemoteImage.IsSupportedUrl(null), "Other addresses must be rejected");
+});
+
+// From here on the tests use the real views on Avalonia's headless platform, without a display.
+AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
+
+RunTest("MarkdownRenderer puts the whole guide in one selectable text", () =>
+{
+    var block = new SelectableTextBlock();
+    MarkdownRenderer.SetMarkdownText(block, "# Pasos\r\nHabla con **Ana**.\n\n1. Uno\n2. Dos\n\n- Punto `F5`");
+    block.SelectAll();
+    var lines = block.SelectedText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    Assert(lines.SequenceEqual(new[] { "Pasos", "Habla con Ana.", "1. Uno", "2. Dos", "•  Punto  F5" }), $"Unexpected text: {string.Join('|', lines)}");
+});
+
+RunTest("MainWindow fits its minimum sizes and names every control", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    viewModel.IsSettingsExpanded = true;
+    viewModel.IsFriendCompareExpanded = true;
+    viewModel.AiProvider = AiGuideSummarizer.ProviderGemini;
+    viewModel.SelectedGame = new SteamGame { AppId = 620, Name = "Portal 2" };
+    var achievement = new AchievementItem { ApiName = "ACH_1", DisplayName = "Logro de prueba", Guide = new AchievementGuide { SummaryText = "Texto" } };
+    viewModel.DisplayedAchievements.Add(achievement);
+    viewModel.SelectedAchievement = achievement;
+
+    foreach (var compact in new[] { false, true })
+    {
+        viewModel.IsCompactMode = compact;
+        window.Width = viewModel.WindowMinWidth;
+        window.Height = window.MinHeight;
+        Dispatcher.UIThread.RunJobs();
+
+        var controls = window.GetVisualDescendants().OfType<Control>()
+            .Where(c => c is Button or TextBox or ComboBox or ListBox or ListBoxItem or ProgressBar or GridSplitter && c.IsEffectivelyVisible && c.TemplatedParent is null)
+            .ToList();
+        Assert(controls.Count > 20, "The window did not render");
+        foreach (var control in controls)
+        {
+            var name = ControlAutomationPeer.CreatePeerForElement(control).GetName();
+            Assert(name?.Any(char.IsLetter) == true, $"{control.GetType().Name} has no accessible name");
+
+            foreach (var area in control.GetVisualAncestors().Where(v => v == window || (v as Border)?.Classes.Contains("panel") == true))
+            {
+                var left = control.TranslatePoint(default, area)!.Value.X;
+                Assert(left >= 0 && left + control.Bounds.Width <= area.Bounds.Width + 0.5, $"'{name}' is cut off at {window.Width} px");
+            }
+        }
+    }
+    window.Close();
+}));
+
+RunTest("MainWindow shows games, achievements and the guide", () => InTempDirectory(dir =>
+{
+    var desktop = new FakeDesktop();
+    var viewModel = new MainViewModel(
+        new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))),
+        new SteamService(),
+        new LinuxSteamLocator(dir, dir),
+        desktop);
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel; // After Loaded, so the test never calls InitializeAsync or the network.
+
+    var game = new SteamGame { AppId = 620, Name = "Portal 2" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    var achievement = new AchievementItem
+    {
+        ApiName = "ACH_1",
+        DisplayName = "Logro de prueba",
+        Guide = new AchievementGuide
+        {
+            SummaryText = "Texto de la **guía**",
+            Sources = { new GuideSourceLink { Title = "Fuente de prueba", Url = "https://example.com/guide", SourceName = "Web" } }
+        }
+    };
+    viewModel.DisplayedAchievements.Add(achievement);
+    viewModel.SelectedAchievement = achievement;
+    Dispatcher.UIThread.RunJobs();
+
+    var texts = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text).ToList();
+    foreach (var expected in new[] { "Portal 2", "Logro de prueba", "Fuente de prueba", "https://example.com/guide", "Faltantes (0)" })
+        Assert(texts.Contains(expected), $"'{expected}' is not visible");
+
+    var keyBox = window.GetVisualDescendants().OfType<TextBox>().First(t => t.PasswordChar != '\0');
+    keyBox.Text = "KEY";
+    Assert(viewModel.SteamApiKey == "KEY" && !keyBox.RevealPassword, "The API key field must be bound and masked");
+    viewModel.ShowApiKeys = true;
+    Assert(keyBox.RevealPassword, "ShowApiKeys must reveal the key");
+
+    viewModel.LaunchGameCommand.Execute(null);
+    viewModel.OpenUrlCommand.Execute("https://example.com/guide");
+    viewModel.OpenUrlCommand.Execute("file:///etc/passwd");
+    Assert(desktop.Opened.SequenceEqual(new[] { "steam://run/620", "https://example.com/guide" }), "Unexpected links opened");
+    viewModel.CopyUrlCommand.Execute("https://example.com/guide");
+    Assert(desktop.Copied == "https://example.com/guide", "Copy failed");
+
+    desktop.Fail = true;
+    viewModel.OpenUrlCommand.Execute("https://example.com/guide");
+    Assert(viewModel.HasError, "A system without a browser must show an error, not crash");
+    window.Close();
+}));
+
 Console.WriteLine();
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
+
+static void InTempDirectory(Action<string> test)
+{
+    var dir = Directory.CreateTempSubdirectory("achievement-helper-tests-").FullName;
+    try { test(dir); }
+    finally { Directory.Delete(dir, recursive: true); }
+}
+
+sealed class FakeKeyring : IKeyring
+{
+    private byte[]? _key;
+    public bool Available { get; set; } = true;
+
+    public byte[]? GetKey(bool create)
+    {
+        if (!Available)
+            return null;
+        if (create)
+            _key ??= System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+        return _key;
+    }
+}
+
+sealed class FakeDesktop : IDesktopInteraction
+{
+    public List<string> Opened { get; } = new();
+    public string? Copied { get; private set; }
+    public bool Fail { get; set; }
+
+    public void OpenUri(string uri)
+    {
+        if (Fail)
+            throw new System.ComponentModel.Win32Exception("no browser");
+        Opened.Add(uri);
+    }
+
+    public Task CopyTextAsync(string text)
+    {
+        Copied = text;
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> SaveTextAsync(string title, string suggestedFileName, string content) => Task.FromResult<string?>(null);
+}

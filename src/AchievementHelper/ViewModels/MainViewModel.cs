@@ -1,13 +1,11 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Windows;
-using System.Windows.Threading;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
-using Microsoft.Win32;
+using AchievementHelper.Services.Platform;
+using Avalonia.Threading;
 
 namespace AchievementHelper.ViewModels;
 
@@ -26,6 +24,8 @@ public sealed class MainViewModel : ObservableObject
 {
     private readonly SettingsService _settingsService;
     private readonly SteamService _steamService;
+    private readonly ISteamLocator _steamLocator;
+    private readonly IDesktopInteraction _desktop;
     private readonly AchievementGuideService _guideService;
     private readonly UpdateCheckerService _updateChecker;
     private readonly DispatcherTimer _autoRefreshTimer;
@@ -76,13 +76,14 @@ public sealed class MainViewModel : ObservableObject
     private bool _showApiKeys;
     private AppUpdateInfo? _availableUpdate;
 
-    public MainViewModel()
-        : this(new SettingsService(), new SteamService())
+    public MainViewModel(
+        SettingsService settingsService,
+        SteamService steamService,
+        ISteamLocator steamLocator,
+        IDesktopInteraction desktop)
     {
-    }
-
-    public MainViewModel(SettingsService settingsService, SteamService steamService)
-    {
+        _steamLocator = steamLocator;
+        _desktop = desktop;
         _settingsService = settingsService;
         _steamService = steamService;
         _guideService = new AchievementGuideService(_steamService, _settingsService);
@@ -158,7 +159,7 @@ public sealed class MainViewModel : ObservableObject
         ClearFriendComparisonCommand = new RelayCommand(_ => ClearFriendComparison());
         TranslateGuideCommand = new RelayCommand(_ => TranslateSelectedGuide(), _ => SelectedAchievement?.Guide is not null);
         OpenUrlCommand = new RelayCommand(param => OpenExternalUrl(param as string));
-        CopyUrlCommand = new RelayCommand(param => CopyTextToClipboard(param as string));
+        CopyUrlCommand = new RelayCommand(param => _ = CopyTextToClipboardAsync(param as string));
     }
 
     public ObservableCollection<SteamGame> DisplayedGames { get; } = new();
@@ -575,7 +576,7 @@ public sealed class MainViewModel : ObservableObject
     public async Task InitializeAsync()
     {
         _ = CheckForUpdatesAsync();
-        _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(out _);
+        _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
 
         var settings = await _settingsService.LoadSettingsAsync();
         SteamProfileInput = settings.SteamProfileInput;
@@ -634,7 +635,7 @@ public sealed class MainViewModel : ObservableObject
 
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
 
-            _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(out _);
+            _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
             var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
             MarkInstalledGames(games);
             _userLibraryGames = games;
@@ -970,16 +971,6 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         var safeName = string.Concat(SelectedGame.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        var dlg = new SaveFileDialog
-        {
-            Title = "Exportar logros faltantes y guías",
-            Filter = "Markdown (*.md)|*.md|Texto (*.txt)|*.txt",
-            FileName = $"Logros_Faltantes_{safeName}.md"
-        };
-
-        if (dlg.ShowDialog() != true)
-            return;
-
         var sb = new StringBuilder();
         sb.AppendLine($"# Logros faltantes — {SelectedGame.Name} (AppID {SelectedGame.AppId})");
         sb.AppendLine();
@@ -1013,15 +1004,19 @@ public sealed class MainViewModel : ObservableObject
             sb.AppendLine();
         }
 
-        await File.WriteAllTextAsync(dlg.FileName, sb.ToString(), Encoding.UTF8);
-        StatusMessage = $"Checklist exportado en {dlg.FileName}";
+        var savedAs = await _desktop.SaveTextAsync(
+            "Exportar logros faltantes y guías",
+            $"Logros_Faltantes_{safeName}.md",
+            sb.ToString());
+        if (savedAs is not null)
+            StatusMessage = $"Checklist exportado en {savedAs}";
     }
 
     private void LaunchSelectedGame()
     {
         if (SelectedGame is null)
             return;
-        Process.Start(new ProcessStartInfo(SelectedGame.PlaySteamUrl) { UseShellExecute = true });
+        OpenUri(SelectedGame.PlaySteamUrl);
     }
 
     private async Task TogglePinSelectedAchievementAsync()
@@ -1180,7 +1175,7 @@ public sealed class MainViewModel : ObservableObject
         ExportMissingGuidesCommand.RaiseCanExecuteChanged();
     }
 
-    private static void OpenExternalUrl(string? url)
+    private void OpenExternalUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url))
             return;
@@ -1191,15 +1186,27 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        OpenUri(uri.AbsoluteUri);
     }
 
-    private void CopyTextToClipboard(string? text)
+    private void OpenUri(string uri)
+    {
+        try
+        {
+            _desktop.OpenUri(uri);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"No se pudo abrir {uri}: {ex.Message}";
+        }
+    }
+
+    private async Task CopyTextToClipboardAsync(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return;
 
-        Clipboard.SetText(text);
+        await _desktop.CopyTextAsync(text);
         ShowToast("✓ Enlace copiado al portapapeles");
         StatusMessage = "Enlace copiado al portapapeles.";
     }

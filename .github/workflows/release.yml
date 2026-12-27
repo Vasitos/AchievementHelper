@@ -18,8 +18,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The release job runs on Windows, so the Linux build is started here first.
+  linux:
+    name: Test and start (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install a virtual display
+        run: sudo apt-get update && sudo apt-get install -y xvfb libx11-6 libice6 libsm6 libfontconfig1
+
+      - name: Run tests
+        run: dotnet run --project tests/AchievementHelper.Tests -c Release
+
+      - name: Publish and start the app
+        run: ./scripts/check-linux.sh
+
   release:
     name: semantic-release (Windows)
+    needs: linux
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

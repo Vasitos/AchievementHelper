@@ -1,12 +1,14 @@
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 
-namespace AchievementHelper.Services;
+namespace AchievementHelper.Services.Platform;
 
 /// <summary>
 /// Encrypts and decrypts sensitive strings (such as Steam/Gemini API keys) per-user using Windows DPAPI.
 /// </summary>
-public static class SecretProtector
+[SupportedOSPlatform("windows")]
+public sealed class DpapiSecretProtector : ISecretProtector
 {
     private const string Prefix = "dpapi:";
 
@@ -42,7 +44,7 @@ public static class SecretProtector
     [DllImport("kernel32.dll")]
     private static extern nint LocalFree(nint hMem);
 
-    public static string Protect(string? plaintext)
+    public string Protect(string? plaintext)
     {
         if (string.IsNullOrWhiteSpace(plaintext))
             return string.Empty;
@@ -79,7 +81,7 @@ public static class SecretProtector
         }
     }
 
-    public static string Unprotect(string? stored)
+    public string Unprotect(string? stored)
     {
         if (string.IsNullOrWhiteSpace(stored))
             return string.Empty;

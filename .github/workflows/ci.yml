@@ -18,6 +18,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux:
+    name: Test and start (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Install a virtual display
+        run: sudo apt-get update && sudo apt-get install -y xvfb libx11-6 libice6 libsm6 libfontconfig1
+
+      - name: Run tests
+        run: dotnet run --project tests/AchievementHelper.Tests -c Release
+
+      - name: Publish and start the app
+        run: ./scripts/check-linux.sh
+
   windows:
     name: Test and package (Windows)
     runs-on: windows-latest
@@ -35,7 +55,7 @@ jobs:
       - name: Check website links and download names
         run: node scripts/check-web.mjs
 
-      - name: Build portable and installer
+      - name: Build every download
         shell: pwsh
         run: ./scripts/package.ps1 -Version 0.0.0
 
@@ -56,6 +76,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-preview
+          name: preview
           path: dist/
           retention-days: 7

@@ -18,6 +18,7 @@
         "assets": [
           { "path": "dist/AchievementHelper-Setup-x64.exe", "label": "Instalador para Windows (x64)" },
           { "path": "dist/AchievementHelper-Portable-x64.exe", "label": "Portable para Windows (x64)" },
+          { "path": "dist/AchievementHelper-Linux-x64.tar.gz", "label": "Linux (x64)" },
           { "path": "dist/SHA256SUMS.txt" }
         ],
         "successCommentCondition": false,
