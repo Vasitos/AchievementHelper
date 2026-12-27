@@ -18,6 +18,14 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
-        await _viewModel.InitializeAsync();
+        try
+        {
+            await _viewModel.InitializeAsync();
+        }
+        catch (Exception ex)
+        {
+            _viewModel.ErrorMessage = $"Error al inicializar: {ex.Message}";
+            _viewModel.IsSettingsExpanded = true;
+        }
     }
 }
