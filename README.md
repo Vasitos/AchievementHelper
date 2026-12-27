@@ -46,7 +46,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
 - **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
 - **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
-- **Resumen con IA opcional**, con OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local.
+- **Resumen con IA opcional**, con OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. Al guardar, la app comprueba que la conexión funciona.
 - **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en los ajustes.
 - **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en los ajustes.
 

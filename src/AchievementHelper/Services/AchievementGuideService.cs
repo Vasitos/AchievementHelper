@@ -28,6 +28,8 @@ public sealed class AchievementGuideService
         _aiSummarizer = new AiGuideSummarizer(new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
     }
 
+    public Task TestAiAsync(AppSettings settings, CancellationToken ct) => _aiSummarizer.TestAsync(settings, ct);
+
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,

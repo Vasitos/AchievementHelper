@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
@@ -54,6 +55,9 @@ public sealed class MainViewModel : ObservableObject
     private string _openAiEndpoint = string.Empty;
     private string _openAiApiKey = string.Empty;
     private string _openAiModel = string.Empty;
+    private string _aiStatus = string.Empty;
+    private bool _isAiConnected;
+    private CancellationTokenSource? _aiTestCts;
     private string _ollamaEndpoint = "http://localhost:11434";
     private string _ollamaModel = "llama3.2";
 
@@ -293,7 +297,7 @@ public sealed class MainViewModel : ObservableObject
         get => _aiProvider;
         set
         {
-            if (SetProperty(ref _aiProvider, value))
+            if (SetAiField(ref _aiProvider, value))
             {
                 OnPropertyChanged(nameof(IsGeminiSelected));
                 OnPropertyChanged(nameof(IsOpenRouterSelected));
@@ -301,6 +305,30 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsOllamaSelected));
             }
         }
+    }
+
+    /// <summary>Result of the last connection test, shown next to the fields.</summary>
+    public string AiStatus
+    {
+        get => _aiStatus;
+        private set => SetProperty(ref _aiStatus, value);
+    }
+
+    public bool IsAiConnected
+    {
+        get => _isAiConnected;
+        private set => SetProperty(ref _isAiConnected, value);
+    }
+
+    /// <summary>The last result is no longer true after a change, so it is removed.</summary>
+    private bool SetAiField(ref string field, string value, [CallerMemberName] string? propertyName = null)
+    {
+        if (!SetProperty(ref field, value, propertyName))
+            return false;
+        _aiTestCts?.Cancel();
+        IsAiConnected = false;
+        AiStatus = string.Empty;
+        return true;
     }
 
     public bool IsGeminiSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderGemini, StringComparison.OrdinalIgnoreCase);
@@ -311,55 +339,55 @@ public sealed class MainViewModel : ObservableObject
     public string GeminiApiKey
     {
         get => _geminiApiKey;
-        set => SetProperty(ref _geminiApiKey, value);
+        set => SetAiField(ref _geminiApiKey, value);
     }
 
     public string GeminiModel
     {
         get => _geminiModel;
-        set => SetProperty(ref _geminiModel, value);
+        set => SetAiField(ref _geminiModel, value);
     }
 
     public string OpenRouterApiKey
     {
         get => _openRouterApiKey;
-        set => SetProperty(ref _openRouterApiKey, value);
+        set => SetAiField(ref _openRouterApiKey, value);
     }
 
     public string OpenRouterModel
     {
         get => _openRouterModel;
-        set => SetProperty(ref _openRouterModel, value);
+        set => SetAiField(ref _openRouterModel, value);
     }
 
     public string OpenAiEndpoint
     {
         get => _openAiEndpoint;
-        set => SetProperty(ref _openAiEndpoint, value);
+        set => SetAiField(ref _openAiEndpoint, value);
     }
 
     public string OpenAiApiKey
     {
         get => _openAiApiKey;
-        set => SetProperty(ref _openAiApiKey, value);
+        set => SetAiField(ref _openAiApiKey, value);
     }
 
     public string OpenAiModel
     {
         get => _openAiModel;
-        set => SetProperty(ref _openAiModel, value);
+        set => SetAiField(ref _openAiModel, value);
     }
 
     public string OllamaEndpoint
     {
         get => _ollamaEndpoint;
-        set => SetProperty(ref _ollamaEndpoint, value);
+        set => SetAiField(ref _ollamaEndpoint, value);
     }
 
     public string OllamaModel
     {
         get => _ollamaModel;
-        set => SetProperty(ref _ollamaModel, value);
+        set => SetAiField(ref _ollamaModel, value);
     }
 
     public bool ShowApiKeys
@@ -1447,9 +1475,36 @@ public sealed class MainViewModel : ObservableObject
     {
         await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
         ShowToast(L.T("Configuración de IA guardada"));
-        StatusMessage = AiProvider == AiGuideSummarizer.ProviderNone
-            ? L.T("IA desactivada (modo 100% sin IA).")
-            : L.T("Configuración de IA guardada ({0}). Pulsa 'Actualizar' en un logro para regenerar su guía.", AiProvider);
+        if (AiProvider == AiGuideSummarizer.ProviderNone)
+        {
+            StatusMessage = L.T("IA desactivada (modo 100% sin IA).");
+            return;
+        }
+
+        StatusMessage = L.T("Configuración de IA guardada ({0}). Pulsa 'Actualizar' en un logro para regenerar su guía.", L.T(AiProvider));
+        using var cts = _aiTestCts = new CancellationTokenSource();
+        IsAiConnected = false;
+        AiStatus = L.T("Probando la conexión...");
+        try
+        {
+            await _guideService.TestAiAsync(BuildCurrentSettings(), cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            IsAiConnected = true;
+            AiStatus = L.T("Conexión correcta. La IA ya puede resumir tus guías.");
+        }
+        catch (OperationCanceledException)
+        {
+            // The user changed a field during the test, which already removed the status.
+        }
+        catch (AiSummaryException ex)
+        {
+            if (!cts.IsCancellationRequested)
+                AiStatus = ex.Message;
+        }
+        finally
+        {
+            _aiTestCts = null;
+        }
     }
 
     private async Task ClearAllDataAsync()

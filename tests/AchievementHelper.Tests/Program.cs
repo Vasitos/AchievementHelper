@@ -883,6 +883,66 @@ RunTest("MainWindow offers the API key guide only when a key would help", () => 
     window.Close();
 }));
 
+RunTest("MainViewModel tests the AI connection when it is saved", () => InTempDirectory(dir =>
+{
+    var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    port.Start();
+    var address = $"http://localhost:{((System.Net.IPEndPoint)port.LocalEndpoint).Port}";
+    port.Stop();
+    using var server = new System.Net.HttpListener();
+    server.Prefixes.Add(address + "/");
+    server.Start();
+    using var release = new ManualResetEventSlim();
+    _ = Task.Run(() =>
+    {
+        while (true)
+        {
+            System.Net.HttpListenerContext context;
+            try { context = server.GetContext(); }
+            catch { return; } // The test has ended.
+            var key = context.Request.Headers["Authorization"];
+            if (key == "Bearer SLOW")
+                release.Wait();
+            context.Response.StatusCode = key == "Bearer BAD" ? 401 : 200;
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{ "choices": [ { "message": { "content": "OK" } } ] }"""), willBlock: false);
+        }
+    });
+
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop())
+    {
+        AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible, OpenAiEndpoint = address + "/v1", OpenAiModel = "m"
+    };
+    void Wait(Func<bool> until)
+    {
+        for (int i = 0; i < 1000 && !until(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+    }
+    void Save(string key)
+    {
+        viewModel.OpenAiApiKey = key;
+        viewModel.SaveAiSettingsCommand.Execute(null);
+    }
+    void Finish() => Wait(() => viewModel.SaveAiSettingsCommand.CanExecute(null));
+
+    Save("GOOD");
+    Finish();
+    Assert(viewModel.IsAiConnected && viewModel.AiStatus.Contains("Conexión correcta"), $"A good key gave '{viewModel.AiStatus}'");
+    Save("BAD");
+    Assert(!viewModel.IsAiConnected, "A change must remove the last result");
+    Finish();
+    Assert(!viewModel.IsAiConnected && viewModel.AiStatus.Contains("rechazó"), $"A bad key gave '{viewModel.AiStatus}'");
+
+    Save("SLOW");
+    Wait(() => viewModel.AiStatus.Contains("Probando"));
+    viewModel.OpenAiApiKey = "OTHER";
+    release.Set();
+    Finish();
+    Assert(!viewModel.IsAiConnected && viewModel.AiStatus.Length == 0, "The result of an old key must not be shown for the new one");
+}));
+
 RunTest("MainWindow opens a game from the home shelf and goes back", () => InTempDirectory(dir =>
 {
     var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());

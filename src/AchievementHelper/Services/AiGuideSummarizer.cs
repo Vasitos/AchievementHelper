@@ -41,9 +41,14 @@ public sealed class AiGuideSummarizer
         SteamGame game,
         AchievementItem achievement,
         string rawExtractedText,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        await AskAsync(settings, BuildPrompt(game, achievement, rawExtractedText), ct).ConfigureAwait(false);
+
+    /// <summary>Makes the shortest request to check the address, the key and the model. Throws <see cref="AiSummaryException"/> if one fails.</summary>
+    public Task TestAsync(AppSettings settings, CancellationToken ct = default) => AskAsync(settings, "Responde solo: OK", ct);
+
+    private async Task<string?> AskAsync(AppSettings settings, string prompt, CancellationToken ct)
     {
-        var prompt = BuildPrompt(game, achievement, rawExtractedText);
         string? text;
         switch (settings.AiProvider)
         {

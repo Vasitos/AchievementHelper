@@ -311,11 +311,17 @@
                                               IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
                                               AutomationProperties.Name="{l:T 'Mostrar claves API'}"
                                               ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
-                                <Button Content="{l:T 'Guardar IA'}"
+                                <Button Content="{l:T 'Guardar y probar'}"
+                                        ToolTip.Tip="{l:T 'Guarda los datos y hace una consulta corta para comprobar que la IA responde'}"
                                         Theme="{StaticResource SecondaryButtonTheme}"
                                         Command="{Binding SaveAiSettingsCommand}" />
                             </StackPanel>
                         </Grid>
+                        <TextBlock Classes="warning" Classes.success="{Binding IsAiConnected}"
+                                   Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Text="{Binding AiStatus}"
+                                   IsVisible="{Binding !!AiStatus.Length}"
+                                   AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
 
                     <StackPanel IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app}">
