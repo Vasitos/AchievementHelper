@@ -223,7 +223,7 @@
         <Setter Property="IsVisible" Value="True" />
     </Style>
     <ContainerQuery Name="window" Query="max-width:1140">
-        <Style Selector="Border.account.connected, Button.update /template/ ContentPresenter">
+        <Style Selector="TextBlock.account, Button.update /template/ ContentPresenter">
             <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>

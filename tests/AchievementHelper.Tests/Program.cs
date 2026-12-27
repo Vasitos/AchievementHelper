@@ -53,6 +53,10 @@ RunTest("SteamIdentityResolver parses SteamID64, profile URL, vanity URL, and ra
 
     var xmlId = SteamIdentityResolver.ExtractSteamId64FromProfileXml("<profile><steamID64>76561198000000003</steamID64></profile>");
     Assert(xmlId == "76561198000000003", "XML extraction failed");
+
+    var profile = SteamIdentityResolver.ParseProfileXml("<profile><steamID64>76561198000000003</steamID64><steamID><![CDATA[Ana & <Luis>]]></steamID><privacyState>private</privacyState><avatarMedium><![CDATA[https://example.com/a_medium.jpg]]></avatarMedium></profile>");
+    Assert(profile is { Name: "Ana & <Luis>", AvatarUrl: "https://example.com/a_medium.jpg" }, "Name or picture failed");
+    Assert(SteamIdentityResolver.ParseProfileXml("<response><error>x</error></response>") is null && SteamIdentityResolver.ParseProfileXml("<!DOCTYPE html>") is null, "Other answers must not be a profile");
 });
 
 RunTest("SteamApiParser parses GetOwnedGames JSON and Community XML", () =>
@@ -648,6 +652,7 @@ RunTest("MainWindow connects with a detected account and keeps the API key", () 
 
     var saved = settings.LoadSettingsAsync().GetAwaiter().GetResult();
     Assert(viewModel.ResolvedSteamId64 == "76561198000000001" && saved.SteamProfileInput == "76561198000000001", "The account was not connected");
+    Assert(viewModel.ConnectedAccount?.Name == "Ana", "The header must show the name, also offline");
     Assert(viewModel.SteamApiKey == "KEY" && saved.SteamApiKey == "KEY", "The API key must be kept");
     window.Close();
 }));

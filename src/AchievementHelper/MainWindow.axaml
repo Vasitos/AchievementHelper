@@ -66,9 +66,19 @@
                     </Border>
                     <Border Classes="account"
                             Classes.connected="{Binding HasConnectedProfile}"
-                            Background="{StaticResource SuccessSurfaceBrush}" CornerRadius="{StaticResource Radius}" Padding="10,0">
-                        <TextBlock Classes="caption success" Text="{Binding ResolvedSteamId64, StringFormat='SteamID: {0}'}"
-                                   FontWeight="SemiBold" VerticalAlignment="Center" />
+                            Background="{StaticResource SuccessSurfaceBrush}" CornerRadius="{StaticResource Radius}" Padding="4"
+                            ToolTip.Tip="{Binding ResolvedSteamId64, StringFormat='Conectado con SteamID {0}'}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Border Classes="picture" Width="26" Height="26">
+                                <Panel>
+                                    <ctrl:Icon Data="{StaticResource IconUser}" Foreground="{StaticResource SuccessBrush}" />
+                                    <Image ctrl:RemoteImage.Url="{Binding ConnectedAccount.AvatarUrl}" Stretch="UniformToFill" />
+                                </Panel>
+                            </Border>
+                            <TextBlock Classes="caption success account" Text="{Binding ConnectedAccount.Name}"
+                                       FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"
+                                       MaxWidth="150" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                     </Border>
                     <Button Classes="collapsible" Content="Configurar Cuenta Steam"
                             ctrl:Icon.Data="{StaticResource IconSettings}"

@@ -562,15 +562,13 @@ public static class SteamApiParser
     public static XDocument ParseXmlSanitized(string xml)
     {
         // Strip invalid XML 1.0 control chars, escape bare '&', and escape bare '<' not starting a tag/comment/CDATA.
+        // CDATA sections are matched first and kept as they are, because escapes inside them would be shown.
         var noCtrl = Regex.Replace(xml, @"[\x00-\x08\x0B\x0C\x0E-\x1F]", string.Empty);
-        var escapedAmp = Regex.Replace(
-            noCtrl,
-            @"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)",
-            "&amp;");
         var sanitized = Regex.Replace(
-            escapedAmp,
-            @"<(?!/?[A-Za-z_:]|!\[CDATA\[|!--|\?)",
-            "&lt;");
+            noCtrl,
+            @"<!\[CDATA\[.*?\]\]>|&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)|<(?!/?[A-Za-z_:]|!\[CDATA\[|!--|\?)",
+            m => m.Value switch { "&" => "&amp;", "<" => "&lt;", _ => m.Value },
+            RegexOptions.Singleline);
         return XDocument.Parse(sanitized);
     }
 

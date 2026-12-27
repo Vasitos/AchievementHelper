@@ -81,6 +81,10 @@ public sealed class SteamService
         return resolved;
     }
 
+    /// <summary>Public name and picture of an account, or null if Steam does not answer.</summary>
+    public async Task<SteamAccount?> GetProfileAsync(string steamId64, CancellationToken ct = default) =>
+        SteamIdentityResolver.ParseProfileXml(await TryGetStringAsync($"https://steamcommunity.com/profiles/{Uri.EscapeDataString(steamId64)}/?xml=1", ct).ConfigureAwait(false));
+
     public async Task<List<SteamGame>> GetUserGamesAsync(string steamId64, string? apiKey, CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(apiKey))

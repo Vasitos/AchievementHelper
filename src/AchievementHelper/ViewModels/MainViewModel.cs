@@ -41,6 +41,7 @@ public sealed class MainViewModel : ObservableObject
     private string _steamProfileInput = string.Empty;
     private string _steamApiKey = string.Empty;
     private string _resolvedSteamId64 = string.Empty;
+    private SteamAccount? _connectedAccount;
     private bool _isSettingsExpanded = true;
 
     private string _aiProvider = AiGuideSummarizer.ProviderNone;
@@ -242,6 +243,13 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _resolvedSteamId64, value))
                 OnPropertyChanged(nameof(HasConnectedProfile));
         }
+    }
+
+    /// <summary>Name and picture shown in the header.</summary>
+    public SteamAccount? ConnectedAccount
+    {
+        get => _connectedAccount;
+        private set => SetProperty(ref _connectedAccount, value);
     }
 
     public bool HasConnectedProfile => !string.IsNullOrWhiteSpace(ResolvedSteamId64);
@@ -680,6 +688,7 @@ public sealed class MainViewModel : ObservableObject
         {
             var steamId = await _steamService.ResolveSteamId64Async(SteamProfileInput, SteamApiKey);
             ResolvedSteamId64 = steamId;
+            _ = LoadConnectedAccountAsync(steamId);
 
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
 
@@ -720,6 +729,16 @@ public sealed class MainViewModel : ObservableObject
         {
             IsBusyGames = false;
         }
+    }
+
+    private async Task LoadConnectedAccountAsync(string steamId)
+    {
+        // Until Steam answers: the name saved on this computer, or the SteamID.
+        if (ConnectedAccount?.SteamId64 != steamId)
+            ConnectedAccount = DetectedAccounts.FirstOrDefault(a => a.SteamId64 == steamId) ?? new SteamAccount(steamId, steamId);
+        var profile = await _steamService.GetProfileAsync(steamId);
+        if (profile is not null && ResolvedSteamId64 == steamId)
+            ConnectedAccount = profile;
     }
 
     /// <summary>Asks Steam first. Without an answer, uses what the Steam client keeps on this computer.</summary>
@@ -1230,6 +1249,7 @@ public sealed class MainViewModel : ObservableObject
         SteamProfileInput = string.Empty;
         SteamApiKey = string.Empty;
         ResolvedSteamId64 = string.Empty;
+        ConnectedAccount = null;
         AiProvider = AiGuideSummarizer.ProviderNone;
         GeminiApiKey = string.Empty;
         _userLibraryGames.Clear();
