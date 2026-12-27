@@ -2,7 +2,7 @@
 const TEXT = {
   // Page and head
   'Achievement Helper: tus logros de Steam pendientes, con guía': ['Achievement Helper: your missing Steam achievements, with a guide', 'Achievement Helper：Steamの未解除実績をガイド付きで'],
-  'App gratuita para Windows que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.': ['Free Windows app that separates the Steam achievements you are missing and finds a guide for each one, with links to its sources.', 'Steamの未解除実績を整理し、出典リンク付きのガイドを探す無料のWindowsアプリ。'],
+  'App gratuita para Windows y Linux que separa los logros de Steam que te faltan y busca una guía para cada uno, con enlaces a sus fuentes.': ['Free Windows and Linux app that separates the Steam achievements you are missing and finds a guide for each one, with links to its sources.', 'Steamの未解除実績を整理し、出典リンク付きのガイドを探す無料のWindows・Linuxアプリ。'],
   'Saltar al contenido': ['Skip to content', '本文へ移動'],
   'Proyecto': ['Project', 'プロジェクト'],
   'Versiones': ['Releases', 'リリース'],
@@ -31,6 +31,7 @@ const TEXT = {
   'Lee tu perfil de Steam, separa los logros pendientes y busca cómo conseguir cada uno.': ['It reads your Steam profile, separates what is left to unlock and finds out how to get each one.', 'Steamプロフィールを読み込み、未解除の実績を整理して、それぞれの取り方を探します。'],
   'Instalar': ['Install', 'インストール'],
   'Descargar portable': ['Download portable', 'ポータブル版'],
+  'Descargar': ['Download', 'ダウンロード'],
   'Precio': ['Price', '価格'],
   'Gratis': ['Free', '無料'],
   'API key': ['API key', 'APIキー'],
@@ -41,10 +42,9 @@ const TEXT = {
   'Windows 10 y 11': ['Windows 10 and 11', 'Windows 10 / 11'],
   'Móvil': ['Mobile', 'モバイル'],
   'Próximamente para macOS': ['Coming soon to macOS', 'macOS版は近日公開'],
-  'Próximamente para Linux': ['Coming soon to Linux', 'Linux版は近日公開'],
-  'Por ahora solo hay versión para Windows.': ['Only the Windows version is available for now.', '現在はWindows版のみです。'],
+  'Por ahora hay versiones para Windows y Linux.': ['Windows and Linux versions are available for now.', '現在はWindows版とLinux版があります。'],
   'Ábrela en tu PC': ['Open it on your PC', 'PCで開いてください'],
-  'Achievement Helper es una app para Windows.': ['Achievement Helper is a Windows app.', 'Achievement HelperはWindows用アプリです。'],
+  'Achievement Helper es una app para Windows y Linux.': ['Achievement Helper is a Windows and Linux app.', 'Achievement HelperはWindows・Linux用アプリです。'],
 
   // Guides
   'Cada logro, con sus pasos y sus fuentes': ['Every achievement, with its steps and sources', '実績ごとに手順と出典を表示'],
@@ -111,12 +111,13 @@ const TEXT = {
   'En Steam, pon en Público tu perfil y los detalles de juegos.': ['In Steam, set your profile and game details to Public.', 'Steamで、プロフィールとゲームの詳細を「公開」にします。'],
   'Abre la app, pulsa «Configurar Cuenta Steam» y pega la URL de tu perfil.': ['Open the app, press “Configurar Cuenta Steam” (set up Steam account) and paste your profile URL.', 'アプリを開き、「Configurar Cuenta Steam」（Steamアカウントの設定）を押して、プロフィールのURLを貼り付けます。'],
   'Elige un juego y selecciona un logro para ver su guía.': ['Choose a game and select an achievement to see its guide.', 'ゲームを選び、実績を選択するとガイドが表示されます。'],
-  'Los dos incluyen la misma app y no necesitan que instales .NET.': ['Both contain the same app, and neither needs you to install .NET.', 'どちらも中身は同じアプリで、.NETのインストールは不要です。'],
+  'Todas las descargas incluyen la misma app y no necesitan que instales .NET.': ['Every download contains the same app, and none needs you to install .NET.', 'どのダウンロードも中身は同じアプリで、.NETのインストールは不要です。'],
   'El instalador crea accesos en el menú Inicio y no pide permisos de administrador. El portable es un solo archivo que ejecutas donde quieras.': ['The installer adds a Start menu shortcut and does not ask for administrator rights. The portable version is a single file you can run from anywhere.', 'インストーラー版はスタートメニューに追加され、管理者権限は不要です。ポータブル版は1つのファイルで、どこからでも実行できます。'],
+  'En Linux, extrae el archivo .tar.gz y abre AchievementHelper. Necesita un PC de 64 bits con escritorio.': ['On Linux, extract the .tar.gz file and open AchievementHelper. It needs a 64-bit PC with a desktop.', 'Linuxでは、.tar.gzファイルを展開してAchievementHelperを開きます。デスクトップ環境のある64ビットPCが必要です。'],
   'El ejecutable no está firmado, así que SmartScreen puede avisarte la primera vez.': ['The executable is not signed, so SmartScreen may warn you the first time.', '実行ファイルには署名がないため、初回にSmartScreenの警告が出ることがあります。'],
   'Puedes comparar la descarga con el archivo SHA256SUMS.txt de': ['You can check your download against the SHA256SUMS.txt file in', 'ダウンロードしたファイルは、SHA256SUMS.txtと照合できます：'],
   'la última versión': ['the latest release', '最新リリース'],
-  'En tu PC, cifradas con la protección de datos de Windows. La clave de Steam y la de Gemini son opcionales.': ['On your PC, encrypted with Windows data protection. The Steam and Gemini keys are both optional.', 'PC内に、Windowsのデータ保護機能で暗号化して保存されます。SteamとGeminiのキーはどちらも任意です。'],
+  'En tu PC, cifradas. Windows usa su protección de datos y Linux, el llavero del escritorio o, si no hay, un archivo que solo tu usuario puede leer. La clave de Steam y la de Gemini son opcionales.': ['On your PC, encrypted. Windows uses its data protection. Linux uses the desktop keyring or, without one, a file that only your user can read. The Steam and Gemini keys are both optional.', 'PC内に暗号化して保存されます。Windowsではデータ保護機能、Linuxではデスクトップのキーリングを使い、キーリングがない場合は自分のユーザーだけが読めるファイルを使います。SteamとGeminiのキーはどちらも任意です。'],
 
   // Page achievements
   'Logros de esta página': ['Achievements on this page', 'このページの実績'],

@@ -10,9 +10,8 @@ $('[data-lang]').addEventListener('change', (e) => setLang(e.target.value));
 
 /* Download bar */
 const COMING = {
-  macos: ['Próximamente para macOS', 'Por ahora solo hay versión para Windows.'],
-  linux: ['Próximamente para Linux', 'Por ahora solo hay versión para Windows.'],
-  mobile: ['Ábrela en tu PC', 'Achievement Helper es una app para Windows.'],
+  macos: ['Próximamente para macOS', 'Por ahora hay versiones para Windows y Linux.'],
+  mobile: ['Ábrela en tu PC', 'Achievement Helper es una app para Windows y Linux.'],
 };
 
 function detectOs({ userAgent, userAgentData, maxTouchPoints }) {
@@ -26,8 +25,9 @@ function detectOs({ userAgent, userAgentData, maxTouchPoints }) {
 function setOs(os) {
   $('[data-os]').value = os;
   $('[data-ready]').hidden = os !== 'windows';
-  $('[data-soon]').hidden = os === 'windows';
-  if (os !== 'windows') $('[data-soon]').innerHTML = `<b>${t(COMING[os][0])}</b>${t(COMING[os][1])}`;
+  $('[data-ready-linux]').hidden = os !== 'linux';
+  $('[data-soon]').hidden = !COMING[os];
+  if (COMING[os]) $('[data-soon]').innerHTML = `<b>${t(COMING[os][0])}</b>${t(COMING[os][1])}`;
 }
 $('[data-os]').addEventListener('change', (e) => setOs(e.target.value));
 setOs(detectOs(navigator));
