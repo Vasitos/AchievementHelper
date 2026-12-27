@@ -42,6 +42,7 @@
     <SolidColorBrush x:Key="SuccessSurfaceBrush" Color="#26361A" />
     <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#43202A" />
     <SolidColorBrush x:Key="OnDangerSurfaceBrush" Color="#FFD3D3" />
+    <SolidColorBrush x:Key="ScrimBrush" Color="#B3080E16" />
     <BoxShadows x:Key="CardShadow">0 6 16 0 #59080E16</BoxShadows>
     <CornerRadius x:Key="Radius">3</CornerRadius>
 
@@ -263,6 +264,33 @@
     </ControlTheme>
 
     <!-- Missing / Unlocked / All tabs. Foreground is the color of the line under the open tab. -->
+    <ControlTheme x:Key="SideTabTheme" TargetType="RadioButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource TextBodyBrush}" />
+        <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border Background="{TemplateBinding Background}" CornerRadius="{StaticResource Radius}" Padding="{TemplateBinding Padding}">
+                    <DockPanel HorizontalSpacing="10">
+                        <ctrl:Icon Data="{TemplateBinding ctrl:Icon.Data}" Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center" />
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          VerticalContentAlignment="Center"
+                                          TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="Background" Value="{StaticResource CardBrush}" />
+        </Style>
+        <Style Selector="^:checked">
+            <Setter Property="Background" Value="{StaticResource ButtonSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+        </Style>
+    </ControlTheme>
     <ControlTheme x:Key="TabButtonTheme" TargetType="RadioButton">
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Background" Value="Transparent" />

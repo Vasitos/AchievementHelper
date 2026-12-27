@@ -1,4 +1,5 @@
 using System.Globalization;
+using AchievementHelper.Localization;
 using AchievementHelper.ViewModels;
 
 namespace AchievementHelper.Models;
@@ -36,22 +37,22 @@ public sealed class AchievementItem : ObservableObject
         !string.IsNullOrWhiteSpace(Description)
             ? Description
             : (IsHidden
-                ? "Logro secreto (consulta la guía a la derecha para descubrir cómo desbloquearlo)."
-                : "Sin descripción disponible en Steam.");
+                ? L.T("Logro secreto (consulta la guía a la derecha para descubrir cómo desbloquearlo).")
+                : L.T("Sin descripción disponible en Steam."));
 
     public bool HasDifferentEnglishName =>
         !string.IsNullOrWhiteSpace(DisplayNameEnglish) &&
         !string.Equals(DisplayName.Trim(), DisplayNameEnglish.Trim(), StringComparison.OrdinalIgnoreCase);
 
     public string RarityLabel => GlobalUnlockPercent.HasValue
-        ? $"{GlobalUnlockPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}% de jugadores"
-        : "Sin datos globales";
+        ? L.T("{0}% de jugadores", GlobalUnlockPercent.Value.ToString("0.0", CultureInfo.InvariantCulture))
+        : L.T("Sin datos globales");
 
     public bool IsRare => GlobalUnlockPercent is < 10.0;
 
     public string UnlockDateFormatted => UnlockTime.HasValue
-        ? $"Desbloqueado el {UnlockTime.Value.ToLocalTime():dd/MM/yyyy HH:mm}"
-        : (IsUnlocked ? "Desbloqueado" : "Pendiente");
+        ? L.T("Desbloqueado el {0:dd/MM/yyyy HH:mm}", UnlockTime.Value.ToLocalTime())
+        : (IsUnlocked ? L.T("Desbloqueado") : L.T("Pendiente"));
 
     public string StatusBadgeText => IsUnlocked ? "DESBLOQUEADO" : "FALTANTE";
 
@@ -60,7 +61,7 @@ public sealed class AchievementItem : ObservableObject
         ? Math.Clamp(ProgressCurrent!.Value * 100.0 / ProgressMax!.Value, 0.0, 100.0)
         : 0.0;
     public string ProgressLabel => HasProgress
-        ? $"Progreso: {ProgressCurrent!.Value.ToString("0.##", CultureInfo.InvariantCulture)} / {ProgressMax!.Value.ToString("0.##", CultureInfo.InvariantCulture)}"
+        ? L.T("Progreso: {0} / {1}", ProgressCurrent!.Value.ToString("0.##", CultureInfo.InvariantCulture), ProgressMax!.Value.ToString("0.##", CultureInfo.InvariantCulture))
         : string.Empty;
 
     public bool IsPinned
@@ -97,8 +98,8 @@ public sealed class AchievementItem : ObservableObject
     public bool HasFriendComparison => FriendUnlocked.HasValue;
     public string FriendStatusLabel => FriendUnlocked switch
     {
-        true => "Amigo: ✔",
-        false => "Amigo: ✘",
+        true => L.T("Amigo: ✔"),
+        false => L.T("Amigo: ✘"),
         _ => string.Empty
     };
 

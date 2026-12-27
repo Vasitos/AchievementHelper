@@ -27,6 +27,8 @@ public sealed class SettingsService
     // Stored keys that could not be decrypted, for example because the user dismissed the keyring prompt.
     private string _unreadableSteamKey = string.Empty;
     private string _unreadableGeminiKey = string.Empty;
+    private string _unreadableOpenRouterKey = string.Empty;
+    private string _unreadableOpenAiKey = string.Empty;
 
     public SettingsService(string? customBaseDirectory = null, ISecretProtector? secrets = null)
     {
@@ -36,6 +38,19 @@ public sealed class SettingsService
         _guidesCachePath = Path.Combine(_baseDir, "guides_cache.json");
         _libraryCachePath = Path.Combine(_baseDir, "library_cache.json");
         _notesPath = Path.Combine(_baseDir, "achievement_notes.json");
+    }
+
+    /// <summary>Only the language, which is needed before the first window opens.</summary>
+    public string ReadLanguage()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath), JsonOptions)?.Language ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     public async Task<AppSettings> LoadSettingsAsync(CancellationToken ct = default)
@@ -50,6 +65,8 @@ public sealed class SettingsService
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
             (settings.SteamApiKey, _unreadableSteamKey) = ReadSecret(settings.SteamApiKey);
             (settings.GeminiApiKey, _unreadableGeminiKey) = ReadSecret(settings.GeminiApiKey);
+            (settings.OpenRouterApiKey, _unreadableOpenRouterKey) = ReadSecret(settings.OpenRouterApiKey);
+            (settings.OpenAiApiKey, _unreadableOpenAiKey) = ReadSecret(settings.OpenAiApiKey);
             return settings;
         }
         catch
@@ -69,18 +86,27 @@ public sealed class SettingsService
         {
             AppPaths.CreatePrivateDirectory(_baseDir);
             // The keyring may wait for the user to unlock it, so this must not run on the UI thread.
-            var (steamKey, geminiKey) = await Task.Run(() => (
+            var (steamKey, geminiKey, openRouterKey, openAiKey) = await Task.Run(() => (
                 WriteSecret(settings.SteamApiKey, ref _unreadableSteamKey),
-                WriteSecret(settings.GeminiApiKey, ref _unreadableGeminiKey)), ct).ConfigureAwait(false);
+                WriteSecret(settings.GeminiApiKey, ref _unreadableGeminiKey),
+                WriteSecret(settings.OpenRouterApiKey, ref _unreadableOpenRouterKey),
+                WriteSecret(settings.OpenAiApiKey, ref _unreadableOpenAiKey)), ct).ConfigureAwait(false);
             var toStore = new AppSettings
             {
                 SteamProfileInput = settings.SteamProfileInput,
                 SteamApiKey = steamKey,
                 LastSelectedAppId = settings.LastSelectedAppId,
                 LastSelectedGameName = settings.LastSelectedGameName,
+                Language = settings.Language,
+                AutoUpdate = settings.AutoUpdate,
                 AiProvider = settings.AiProvider,
                 GeminiApiKey = geminiKey,
                 GeminiModel = settings.GeminiModel,
+                OpenRouterApiKey = openRouterKey,
+                OpenRouterModel = settings.OpenRouterModel,
+                OpenAiEndpoint = settings.OpenAiEndpoint,
+                OpenAiApiKey = openAiKey,
+                OpenAiModel = settings.OpenAiModel,
                 OllamaEndpoint = settings.OllamaEndpoint,
                 OllamaModel = settings.OllamaModel
             };
@@ -284,7 +310,7 @@ public sealed class SettingsService
                 if (File.Exists(path))
                     File.Delete(path);
             }
-            _unreadableSteamKey = _unreadableGeminiKey = string.Empty;
+            _unreadableSteamKey = _unreadableGeminiKey = _unreadableOpenRouterKey = _unreadableOpenAiKey = string.Empty;
         }
         finally
         {

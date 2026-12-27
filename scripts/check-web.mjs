@@ -28,11 +28,11 @@ if (!refs.some((r) => r.includes('/releases/latest/download/'))) errors.push('no
 const i18n = readFileSync(root + 'i18n.js', 'utf8');
 const app = readFileSync(root + 'app.js', 'utf8');
 const body = html.replace(/<(script|pre|svg|select data-lang)[^>]*>[\s\S]*?<\/(script|pre|svg|select)>/g, '<x>');
-const same = /^([\d.%/]+|\.|Achievement Helper|GitHub|Steam Community|Web|Google Gemini|Ollama|Mini|Auto 60s|macOS|Linux|Vasitos)$/;
+const same = /^([\d.%/]+|\.|Achievement Helper|GitHub|Steam Community|Web|Google Gemini|OpenRouter|Ollama|macOS|Linux|Vasitos|•+|localhost|Steam|steamcommunity\.com\/dev\/apikey)$/;
 const texts = [
   ...[...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim()),
   ...[...html.matchAll(/(?:aria-label|placeholder)="([^"]+)"/g)].map((m) => m[1]),
-  ...[...app.matchAll(/'((?:Próximamente|Por ahora|Ábrela|Achievement Helper es|Página c|Logro d|Conseguiste|\{n\} de)[^']*)'/g)].map((m) => m[1]),
+  ...[...app.matchAll(/'((?:Próximamente|Por ahora|Ábrela|Achievement Helper es|Página c|Logro d|Conseguiste|Paso|\{n\} de)[^']*)'/g)].map((m) => m[1]),
 ];
 for (const text of new Set(texts)) if (text && !same.test(text) && !i18n.includes(`'${text}': [`)) errors.push(`no translation for "${text}"`);
 

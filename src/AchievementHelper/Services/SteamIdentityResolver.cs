@@ -1,3 +1,4 @@
+using AchievementHelper.Models;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -55,6 +56,17 @@ public static partial class SteamIdentityResolver
             return new ParsedSteamIdentity(SteamInputKind.Invalid, string.Empty);
 
         return new ParsedSteamIdentity(SteamInputKind.VanityName, cleanVanity);
+    }
+
+    /// <summary>Public name and picture. Steam gives both even when the profile is private.</summary>
+    public static SteamAccount? ParseProfileXml(string? xml)
+    {
+        if (string.IsNullOrWhiteSpace(xml) || ExtractSteamId64FromProfileXml(xml) is not { } id)
+            return null;
+
+        var profile = SteamApiParser.ParseXmlSanitized(xml).Root!;
+        var name = profile.Element("steamID")?.Value.Trim();
+        return string.IsNullOrEmpty(name) ? null : new SteamAccount(id, name, profile.Element("avatarMedium")?.Value.Trim() ?? string.Empty);
     }
 
     public static string? ExtractSteamId64FromProfileXml(string xml)

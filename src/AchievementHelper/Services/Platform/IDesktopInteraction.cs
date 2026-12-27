@@ -10,6 +10,9 @@ public interface IDesktopInteraction
 
     Task CopyTextAsync(string text);
 
+    /// <summary>Closes the app.</summary>
+    void Close();
+
     /// <summary>Asks where to save and writes the file. Returns its name, or null if the user cancels.</summary>
     Task<string?> SaveTextAsync(string title, string suggestedFileName, string content);
 }

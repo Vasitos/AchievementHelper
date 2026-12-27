@@ -70,6 +70,27 @@
         <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
         <Setter Property="Padding" Value="12" />
     </Style>
+    <!-- Settings -->
+    <Style Selector="Border.setting">
+        <Setter Property="Padding" Value="14,10" />
+    </Style>
+    <Style Selector="Border.avatar">
+        <Setter Property="Width" Value="52" />
+        <Setter Property="Height" Value="52" />
+        <Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style Selector="Border.dialog">
+        <Setter Property="MaxWidth" Value="820" />
+        <Setter Property="MaxHeight" Value="560" />
+        <Setter Property="Margin" Value="20,12" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
+        <Setter Property="ClipToBounds" Value="True" />
+        <Setter Property="BoxShadow" Value="{StaticResource CardShadow}" />
+    </Style>
     <Style Selector="Border.danger">
         <Setter Property="Background" Value="{StaticResource DangerSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource DangerBrush}" />
@@ -175,6 +196,10 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
+    <!-- A service can have hundreds of models: the list must not cover the field that the user writes in -->
+    <Style Selector="ComboBox[IsEditable=True]">
+        <Setter Property="MaxDropDownHeight" Value="240" />
+    </Style>
     <Style Selector="CheckBox">
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
         <Setter Property="MinHeight" Value="24" />
@@ -204,26 +229,17 @@
     </Style>
 
     <!-- Window width. The defaults must be styles too: a value written on the control would win. -->
-    <Style Selector="Grid.form > :is(Control).second">
-        <Setter Property="Grid.Column" Value="2" />
+    <Style Selector="Button.account">
+        <Setter Property="Padding" Value="4,3" />
     </Style>
-    <Style Selector="Grid.form > :is(Control).actions">
-        <Setter Property="Grid.Column" Value="4" />
-        <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Style Selector="Button.account.connected">
+        <Setter Property="Background" Value="{StaticResource SuccessSurfaceBrush}" />
     </Style>
-    <Style Selector="Grid.form > Button.connect">
-        <Setter Property="Grid.Column" Value="4" />
-        <Setter Property="Margin" Value="0,29,0,0" />
-        <Setter Property="VerticalAlignment" Value="Top" />
-    </Style>
-    <Style Selector="Border.account">
-        <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Border.account.connected">
-        <Setter Property="IsVisible" Value="True" />
+    <Style Selector="Button.account.connected:pointerover">
+        <Setter Property="Background" Value="{StaticResource ButtonSecondaryHoverBrush}" />
     </Style>
     <ContainerQuery Name="window" Query="max-width:1140">
-        <Style Selector="Border.account.connected, Button.update /template/ ContentPresenter">
+        <Style Selector="TextBlock.account, Button.update /template/ ContentPresenter">
             <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>
@@ -235,25 +251,6 @@
     <ContainerQuery Name="window" Query="max-width:960">
         <Style Selector="Button.collapsible /template/ ContentPresenter">
             <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="ScrollViewer.settings">
-            <Setter Property="MaxHeight" Value="330" />
-        </Style>
-        <Style Selector="Grid.form > :is(Control)">
-            <Setter Property="Grid.Column" Value="0" />
-            <Setter Property="Grid.ColumnSpan" Value="5" />
-        </Style>
-        <Style Selector="Grid.form > :is(Control).second">
-            <Setter Property="Grid.Row" Value="1" />
-            <Setter Property="Margin" Value="0,12,0,0" />
-        </Style>
-        <Style Selector="Grid.form > Button.connect">
-            <Setter Property="Grid.Row" Value="2" />
-            <Setter Property="Margin" Value="0,12,0,0" />
-        </Style>
-        <Style Selector="Grid.form > :is(Control).actions">
-            <Setter Property="Grid.Row" Value="2" />
-            <Setter Property="Margin" Value="0,12,0,0" />
         </Style>
     </ContainerQuery>
 
@@ -281,10 +278,6 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
     </ContainerQuery>
-
-    <Style Selector="Grid.form TextBlock.label">
-        <Setter Property="LineHeight" Value="24" />
-    </Style>
 
     <!-- Width of the achievements panel, which the splitters also change -->
     <Style Selector="Grid.filters > WrapPanel.options">

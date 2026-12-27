@@ -3,7 +3,9 @@ using System.Text.Json;
 
 namespace AchievementHelper.Services;
 
-public sealed record AppUpdateInfo(string LatestVersion, string ReleaseUrl);
+public sealed record AppUpdateAsset(string Name, string Url, string Sha256);
+
+public sealed record AppUpdateInfo(string LatestVersion, string ReleaseUrl, IReadOnlyList<AppUpdateAsset>? Assets = null);
 
 /// <summary>
 /// Checks GitHub Releases for newer versions of Achievement Helper.
@@ -22,24 +24,20 @@ public sealed class UpdateCheckerService
         _http = httpClient;
     }
 
+    /// <summary>The newer version, or null if there is none. Throws if GitHub does not answer.</summary>
     public async Task<AppUpdateInfo?> CheckForUpdateAsync(CancellationToken ct = default)
     {
-        try
-        {
-            using var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
-            req.Headers.Accept.ParseAdd("application/vnd.github+json");
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                return null;
-
-            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return ParseLatestReleaseJson(json, CurrentVersion);
-        }
-        catch
-        {
-            return null;
-        }
+        using var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApiUrl);
+        req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        return ParseLatestReleaseJson(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false), CurrentVersion);
     }
+
+    public static bool IsNewer(string version, string currentVersion) =>
+        Version.TryParse(version.Trim().TrimStart('v', 'V'), out var latest) &&
+        Version.TryParse(currentVersion.Trim().TrimStart('v', 'V'), out var current) &&
+        latest > current;
 
     public static AppUpdateInfo? ParseLatestReleaseJson(string json, string currentVersion)
     {
@@ -55,17 +53,21 @@ public sealed class UpdateCheckerService
             if (string.IsNullOrWhiteSpace(tag) || string.IsNullOrWhiteSpace(url))
                 return null;
 
-            var cleanLatest = tag.Trim().TrimStart('v', 'V');
-            var cleanCurrent = currentVersion.Trim().TrimStart('v', 'V');
+            if (!IsNewer(tag, currentVersion))
+                return null;
 
-            if (Version.TryParse(cleanLatest, out var latestVer) &&
-                Version.TryParse(cleanCurrent, out var currentVer) &&
-                latestVer > currentVer)
+            var assets = new List<AppUpdateAsset>();
+            if (doc.RootElement.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
             {
-                return new AppUpdateInfo(tag.Trim(), url);
+                foreach (var asset in assetsEl.EnumerateArray())
+                {
+                    if (asset.TryGetProperty("name", out var name) && asset.TryGetProperty("browser_download_url", out var download) &&
+                        asset.TryGetProperty("digest", out var digest) && digest.GetString() is { } hash && hash.StartsWith("sha256:", StringComparison.Ordinal))
+                        assets.Add(new AppUpdateAsset(name.GetString() ?? string.Empty, download.GetString() ?? string.Empty, hash["sha256:".Length..]));
+                }
             }
 
-            return null;
+            return new AppUpdateInfo(tag.Trim(), url, assets);
         }
         catch
         {

@@ -1,7 +1,9 @@
+using System.Runtime.CompilerServices;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
 using AchievementHelper.Services.Platform;
@@ -28,6 +30,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IDesktopInteraction _desktop;
     private readonly AchievementGuideService _guideService;
     private readonly UpdateCheckerService _updateChecker;
+    private readonly AppUpdater? _updater;
     private readonly DispatcherTimer _autoRefreshTimer;
     private readonly DispatcherTimer _toastTimer;
 
@@ -41,11 +44,22 @@ public sealed class MainViewModel : ObservableObject
     private string _steamProfileInput = string.Empty;
     private string _steamApiKey = string.Empty;
     private string _resolvedSteamId64 = string.Empty;
+    private SteamAccount? _connectedAccount;
     private bool _isSettingsExpanded = true;
 
     private string _aiProvider = AiGuideSummarizer.ProviderNone;
     private string _geminiApiKey = string.Empty;
     private string _geminiModel = "gemini-3.1-flash-lite";
+    private string _openRouterApiKey = string.Empty;
+    private string _openRouterModel = AiGuideSummarizer.DefaultOpenRouterModel;
+    private string _openAiEndpoint = string.Empty;
+    private string _openAiApiKey = string.Empty;
+    private string _openAiModel = string.Empty;
+    private string _aiStatus = string.Empty;
+    private bool _isAiConnected;
+    private CancellationTokenSource? _aiTestCts;
+    private CancellationTokenSource? _aiModelsCts;
+    private IReadOnlyList<string> _aiModels = [];
     private string _ollamaEndpoint = "http://localhost:11434";
     private string _ollamaModel = "llama3.2";
 
@@ -61,12 +75,14 @@ public sealed class MainViewModel : ObservableObject
     private string _selectedSortOption = "Más fáciles primero (% global alto)";
     private AchievementItem? _selectedAchievement;
 
-    private string _statusMessage = "Configura tu perfil de Steam para comenzar.";
+    private string _statusMessage = L.T("Configura tu perfil de Steam para comenzar.");
     private string? _errorMessage;
+    private bool _needsApiKey;
     private bool _isShowingStoreResults;
     private bool _onlyInstalledGamesFilter;
     private bool _isAlwaysOnTop;
     private bool _isCompactMode;
+    private bool _isGamesPanelOpen = true;
     private bool _isAutoRefreshEnabled;
     private string _selectedTagFilter = "Todas";
     private string _friendProfileInput = string.Empty;
@@ -75,17 +91,26 @@ public sealed class MainViewModel : ObservableObject
     private string _toastMessage = string.Empty;
     private bool _showApiKeys;
     private AppUpdateInfo? _availableUpdate;
+    private bool _isUpdateReady;
+    private string _updateStatus = string.Empty;
+    private bool _autoUpdate = true;
+    private string _language = string.Empty;
+    private string _settingsTab = "account";
+    private bool _areSettingsLoaded;
 
     public MainViewModel(
         SettingsService settingsService,
         SteamService steamService,
         ISteamLocator steamLocator,
-        IDesktopInteraction desktop)
+        IDesktopInteraction desktop,
+        AppUpdater? updater = null)
     {
         _steamLocator = steamLocator;
         _desktop = desktop;
+        _updater = updater;
         _settingsService = settingsService;
         _steamService = steamService;
+        DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
         _updateChecker = new UpdateCheckerService(_steamService.Http);
         _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
@@ -115,13 +140,19 @@ public sealed class MainViewModel : ObservableObject
         AiProviderOptions = new[]
         {
             AiGuideSummarizer.ProviderNone,
+            AiGuideSummarizer.ProviderOpenRouter,
+            AiGuideSummarizer.ProviderOpenAiCompatible,
             AiGuideSummarizer.ProviderGemini,
             AiGuideSummarizer.ProviderOllama
         };
 
         ToggleSettingsCommand = new RelayCommand(_ => IsSettingsExpanded = !IsSettingsExpanded);
+        SelectSettingsTabCommand = new RelayCommand(param => SettingsTab = param as string ?? "account");
+        CheckForUpdatesCommand = new AsyncRelayCommand(CheckForUpdatesAsync);
+        UpdateCommand = new AsyncRelayCommand(UpdateAsync);
         ToggleAlwaysOnTopCommand = new RelayCommand(_ => IsAlwaysOnTop = !IsAlwaysOnTop);
         ToggleCompactModeCommand = new RelayCommand(_ => IsCompactMode = !IsCompactMode);
+        ToggleGamesPanelCommand = new RelayCommand(_ => IsGamesPanelOpen = !IsGamesPanelOpen);
         ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
         ToggleFriendCompareCommand = new RelayCommand(_ => IsFriendCompareExpanded = !IsFriendCompareExpanded);
         ClearAllDataCommand = new AsyncRelayCommand(ClearAllDataAsync);
@@ -138,6 +169,13 @@ public sealed class MainViewModel : ObservableObject
                 OpenExternalUrl($"https://store.steampowered.com/app/{SelectedGame.AppId}");
         });
         ConnectAndLoadGamesCommand = new AsyncRelayCommand(ConnectAndLoadGamesAsync);
+        UseDetectedAccountCommand = new RelayCommand(param =>
+        {
+            if (param is not string steamId || !ConnectAndLoadGamesCommand.CanExecute(null))
+                return;
+            SteamProfileInput = steamId;
+            ConnectAndLoadGamesCommand.Execute(null);
+        });
         SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
         SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
         ShowLibraryGamesCommand = new RelayCommand(_ => ShowLibraryGames());
@@ -172,14 +210,20 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Games on the home shelf. Limited because its covers are not virtualized.</summary>
     public IEnumerable<SteamGame> ShelfGames => DisplayedGames.Take(24).ToList();
     public ObservableCollection<AchievementItem> DisplayedAchievements { get; } = new();
+    /// <summary>Steam accounts found on this computer, offered so the user does not have to type a profile.</summary>
+    public IReadOnlyList<SteamAccount> DetectedAccounts { get; }
     public IReadOnlyList<string> SortOptions { get; }
     public IReadOnlyList<string> TagFilterOptions { get; }
     public IReadOnlyList<string> AchievementTagOptions { get; }
     public IReadOnlyList<string> AiProviderOptions { get; }
 
     public RelayCommand ToggleSettingsCommand { get; }
+    public RelayCommand SelectSettingsTabCommand { get; }
+    public AsyncRelayCommand CheckForUpdatesCommand { get; }
+    public AsyncRelayCommand UpdateCommand { get; }
     public RelayCommand ToggleAlwaysOnTopCommand { get; }
     public RelayCommand ToggleCompactModeCommand { get; }
+    public RelayCommand ToggleGamesPanelCommand { get; }
     public RelayCommand ToggleAutoRefreshCommand { get; }
     public RelayCommand ToggleFriendCompareCommand { get; }
     public AsyncRelayCommand ClearAllDataCommand { get; }
@@ -188,6 +232,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ClearAchievementFiltersCommand { get; }
     public RelayCommand OpenStorePageCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
+    public RelayCommand UseDetectedAccountCommand { get; }
     public AsyncRelayCommand SaveAiSettingsCommand { get; }
     public AsyncRelayCommand SearchStoreGamesCommand { get; }
     public RelayCommand ShowLibraryGamesCommand { get; }
@@ -226,10 +271,25 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _resolvedSteamId64, value))
                 OnPropertyChanged(nameof(HasConnectedProfile));
+                OnPropertyChanged(nameof(AccountTooltip));
+                OnPropertyChanged(nameof(ProfileUrl));
         }
     }
 
+    /// <summary>Name and picture shown in the header.</summary>
+    public SteamAccount? ConnectedAccount
+    {
+        get => _connectedAccount;
+        private set => SetProperty(ref _connectedAccount, value);
+    }
+
     public bool HasConnectedProfile => !string.IsNullOrWhiteSpace(ResolvedSteamId64);
+
+    public string ProfileUrl => $"https://steamcommunity.com/profiles/{ResolvedSteamId64}";
+
+    public string AccountTooltip => HasConnectedProfile
+        ? L.T("Abrir los ajustes. Conectado con SteamID {0}", ResolvedSteamId64)
+        : L.T("Abrir los ajustes");
 
     public bool IsSettingsExpanded
     {
@@ -242,39 +302,143 @@ public sealed class MainViewModel : ObservableObject
         get => _aiProvider;
         set
         {
-            if (SetProperty(ref _aiProvider, value))
+            if (SetAiField(ref _aiProvider, value))
             {
                 OnPropertyChanged(nameof(IsGeminiSelected));
+                OnPropertyChanged(nameof(IsOpenRouterSelected));
+                OnPropertyChanged(nameof(IsOpenAiCompatibleSelected));
                 OnPropertyChanged(nameof(IsOllamaSelected));
             }
         }
     }
 
+    /// <summary>Result of the last connection test, shown next to the fields.</summary>
+    public string AiStatus
+    {
+        get => _aiStatus;
+        private set => SetProperty(ref _aiStatus, value);
+    }
+
+    public bool IsAiConnected
+    {
+        get => _isAiConnected;
+        private set => SetProperty(ref _isAiConnected, value);
+    }
+
+    /// <summary>The last result is no longer true after a change, so it is removed.</summary>
+    private bool SetAiField(ref string field, string value, [CallerMemberName] string? propertyName = null)
+    {
+        if (!SetProperty(ref field, value, propertyName))
+            return false;
+        _aiTestCts?.Cancel();
+        IsAiConnected = false;
+        AiStatus = string.Empty;
+        if (propertyName is not (nameof(GeminiModel) or nameof(OpenRouterModel) or nameof(OpenAiModel) or nameof(OllamaModel)))
+        {
+            // Another service, address or key can have other models.
+            _aiModelsCts?.Cancel();
+            _aiModelsCts = null;
+            AiModels = [];
+        }
+        return true;
+    }
+
+    /// <summary>Models of the chosen service. The user can also write one that is not here.</summary>
+    public IReadOnlyList<string> AiModels
+    {
+        get => _aiModels;
+        private set => SetProperty(ref _aiModels, value);
+    }
+
+    /// <summary>Asks for the models when the user opens the list, once for each service, address and key.</summary>
+    public async Task LoadAiModelsAsync()
+    {
+        if (AiModels.Count > 0 || _aiModelsCts is not null)
+            return;
+
+        var cts = _aiModelsCts = new CancellationTokenSource();
+        AiStatus = L.T("Buscando modelos...");
+        try
+        {
+            var models = await _guideService.ListAiModelsAsync(BuildCurrentSettings(), cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+            AiModels = models;
+            AiStatus = string.Empty;
+        }
+        catch (OperationCanceledException)
+        {
+            // The user changed the service, which already removed the status.
+        }
+        catch (AiSummaryException ex)
+        {
+            if (!cts.IsCancellationRequested)
+                AiStatus = ex.Message;
+        }
+        finally
+        {
+            if (_aiModelsCts == cts)
+                _aiModelsCts = null;
+        }
+    }
+
     public bool IsGeminiSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderGemini, StringComparison.OrdinalIgnoreCase);
+    public bool IsOpenRouterSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOpenRouter, StringComparison.OrdinalIgnoreCase);
+    public bool IsOpenAiCompatibleSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOpenAiCompatible, StringComparison.OrdinalIgnoreCase);
     public bool IsOllamaSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOllama, StringComparison.OrdinalIgnoreCase);
 
     public string GeminiApiKey
     {
         get => _geminiApiKey;
-        set => SetProperty(ref _geminiApiKey, value);
+        set => SetAiField(ref _geminiApiKey, value);
     }
 
     public string GeminiModel
     {
         get => _geminiModel;
-        set => SetProperty(ref _geminiModel, value);
+        set => SetAiField(ref _geminiModel, value);
+    }
+
+    public string OpenRouterApiKey
+    {
+        get => _openRouterApiKey;
+        set => SetAiField(ref _openRouterApiKey, value);
+    }
+
+    public string OpenRouterModel
+    {
+        get => _openRouterModel;
+        set => SetAiField(ref _openRouterModel, value);
+    }
+
+    public string OpenAiEndpoint
+    {
+        get => _openAiEndpoint;
+        set => SetAiField(ref _openAiEndpoint, value);
+    }
+
+    public string OpenAiApiKey
+    {
+        get => _openAiApiKey;
+        set => SetAiField(ref _openAiApiKey, value);
+    }
+
+    public string OpenAiModel
+    {
+        get => _openAiModel;
+        set => SetAiField(ref _openAiModel, value);
     }
 
     public string OllamaEndpoint
     {
         get => _ollamaEndpoint;
-        set => SetProperty(ref _ollamaEndpoint, value);
+        set => SetAiField(ref _ollamaEndpoint, value);
     }
 
     public string OllamaModel
     {
         get => _ollamaModel;
-        set => SetProperty(ref _ollamaModel, value);
+        set => SetAiField(ref _ollamaModel, value);
     }
 
     public bool ShowApiKeys
@@ -331,9 +495,24 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _isCompactMode, value))
+            {
                 OnPropertyChanged(nameof(WindowMinWidth));
+                OnPropertyChanged(nameof(IsGamesPanelVisible));
+            }
         }
     }
+
+    public bool IsGamesPanelOpen
+    {
+        get => _isGamesPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isGamesPanelOpen, value))
+                OnPropertyChanged(nameof(IsGamesPanelVisible));
+        }
+    }
+
+    public bool IsGamesPanelVisible => IsGamesPanelOpen && !IsCompactMode;
 
     public double WindowMinWidth => IsCompactMode ? 720 : 1020;
 
@@ -414,8 +593,93 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _availableUpdate, value))
+            {
                 OnPropertyChanged(nameof(HasAvailableUpdate));
+                OnPropertyChanged(nameof(UpdateButtonText));
+            }
         }
+    }
+
+    /// <summary>The new version is downloaded and checked. It installs when the app closes.</summary>
+    public bool IsUpdateReady
+    {
+        get => _isUpdateReady;
+        private set
+        {
+            if (SetProperty(ref _isUpdateReady, value))
+                OnPropertyChanged(nameof(UpdateButtonText));
+        }
+    }
+
+    public string UpdateButtonText => IsUpdateReady
+        ? L.T("Reiniciar y actualizar")
+        : L.T("Nueva versión {0}", AvailableUpdate?.LatestVersion);
+
+    public string UpdateStatus
+    {
+        get => _updateStatus;
+        private set => SetProperty(ref _updateStatus, value);
+    }
+
+    public string VersionText => L.T("Versión {0}", UpdateCheckerService.CurrentVersion);
+
+    public bool AutoUpdate
+    {
+        get => _autoUpdate;
+        set
+        {
+            if (!SetProperty(ref _autoUpdate, value) || !_areSettingsLoaded)
+                return;
+            _ = _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+            if (value)
+            {
+                _ = CheckForUpdatesAsync();
+                return;
+            }
+            _updater?.Discard();
+            IsUpdateReady = false;
+            UpdateStatus = string.Empty;
+        }
+    }
+
+    /// <summary>Codes of <see cref="LanguageOptions"/>, in the same order.</summary>
+    private static readonly string[] LanguageCodes = [string.Empty, L.Spanish, L.English, L.Japanese];
+
+    /// <summary>Each language is written in its own language, so its speakers can find it.</summary>
+    public IReadOnlyList<string> LanguageOptions { get; } = [L.T("El del sistema"), "Español", "English", "日本語"];
+
+    /// <summary>Chosen language, or empty to follow the system.</summary>
+    public string Language => _language;
+
+    public event Action? LanguageChanged;
+
+    public int LanguageIndex
+    {
+        get => Math.Max(0, Array.IndexOf(LanguageCodes, _language));
+        set
+        {
+            // The list sets -1 while it is being removed from the window.
+            if (value >= 0 && value < LanguageCodes.Length && SetProperty(ref _language, LanguageCodes[value]) && _areSettingsLoaded)
+                _ = ChangeLanguageAsync();
+        }
+    }
+
+    private async Task ChangeLanguageAsync()
+    {
+        await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
+        // This ViewModel is replaced by a new one, so its background work must end.
+        _achievementsCts?.Cancel();
+        _guideCts?.Cancel();
+        _batchGuidesCts?.Cancel();
+        IsAutoRefreshEnabled = false;
+        LanguageChanged?.Invoke();
+    }
+
+    /// <summary>Open tab of the settings: "account", "ai" or "app".</summary>
+    public string SettingsTab
+    {
+        get => _settingsTab;
+        set => SetProperty(ref _settingsTab, value);
     }
 
     public bool HasAvailableUpdate => AvailableUpdate is not null;
@@ -544,7 +808,7 @@ public sealed class MainViewModel : ObservableObject
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 TogglePinAchievementCommand.RaiseCanExecuteChanged();
                 TranslateGuideCommand.RaiseCanExecuteChanged();
-                if (value is not null && SelectedGame is not null && !value.HasGuide && !value.IsLoadingGuide)
+                if (value is not null && SelectedGame is not null && value.Guide is null or { AiFailed: true } && !value.IsLoadingGuide)
                     _ = LoadGuideForAchievementAsync(SelectedGame, value, forceRefresh: false);
             }
         }
@@ -557,13 +821,13 @@ public sealed class MainViewModel : ObservableObject
     public int MissingCount => _allAchievements.Count(a => !a.IsUnlocked);
     public double CompletionPercent => TotalCount == 0 ? 0.0 : (UnlockedCount * 100.0 / TotalCount);
 
-    public string MissingTabHeader => $"Faltantes ({MissingCount})";
-    public string UnlockedTabHeader => $"Desbloqueados ({UnlockedCount})";
-    public string AllTabHeader => $"Todos ({TotalCount})";
+    public string MissingTabHeader => L.T("Faltantes ({0})", MissingCount);
+    public string UnlockedTabHeader => L.T("Desbloqueados ({0})", UnlockedCount);
+    public string AllTabHeader => L.T("Todos ({0})", TotalCount);
 
     public string ProgressSummaryText => TotalCount == 0
-        ? "Selecciona un juego para ver tus logros."
-        : $"{UnlockedCount} / {TotalCount} logros desbloqueados ({CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture)}%) • Te faltan {MissingCount}";
+        ? L.T("Selecciona un juego para ver tus logros.")
+        : L.T("{0} / {1} logros desbloqueados ({2}%) • Te faltan {3}", UnlockedCount, TotalCount, CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture), MissingCount);
 
     public string StatusMessage
     {
@@ -576,16 +840,23 @@ public sealed class MainViewModel : ObservableObject
         get => _errorMessage;
         set
         {
+            NeedsApiKey = false;
             if (SetProperty(ref _errorMessage, value))
                 OnPropertyChanged(nameof(HasError));
         }
+    }
+
+    /// <summary>The current error would be solved with an API key, so the banner offers the guide to get one.</summary>
+    public bool NeedsApiKey
+    {
+        get => _needsApiKey;
+        private set => SetProperty(ref _needsApiKey, value);
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
     public async Task InitializeAsync()
     {
-        _ = CheckForUpdatesAsync();
         _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
 
         var settings = await _settingsService.LoadSettingsAsync();
@@ -596,6 +867,17 @@ public sealed class MainViewModel : ObservableObject
         GeminiModel = string.IsNullOrWhiteSpace(settings.GeminiModel) ? "gemini-3.1-flash-lite" : settings.GeminiModel;
         OllamaEndpoint = string.IsNullOrWhiteSpace(settings.OllamaEndpoint) ? "http://localhost:11434" : settings.OllamaEndpoint;
         OllamaModel = string.IsNullOrWhiteSpace(settings.OllamaModel) ? "llama3.2" : settings.OllamaModel;
+
+        OpenRouterApiKey = settings.OpenRouterApiKey;
+        var hasOpenAi = !string.IsNullOrWhiteSpace(settings.OpenAiEndpoint) || !string.IsNullOrWhiteSpace(settings.OpenAiApiKey);
+        OpenAiEndpoint = hasOpenAi ? settings.OpenAiEndpoint : AppSettings.DefaultOpenAiEndpoint;
+        OpenAiApiKey = settings.OpenAiApiKey;
+        OpenAiModel = hasOpenAi ? settings.OpenAiModel : AppSettings.DefaultOpenAiModel;
+        OpenRouterModel = string.IsNullOrWhiteSpace(settings.OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : settings.OpenRouterModel;
+        AutoUpdate = settings.AutoUpdate;
+        LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
+        _areSettingsLoaded = true;
+        _ = CheckForUpdatesAsync();
 
         // Instant startup from local library cache
         var cachedGames = await _settingsService.LoadLibraryCacheAsync();
@@ -622,9 +904,60 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task CheckForUpdatesAsync()
     {
-        var update = await _updateChecker.CheckForUpdateAsync();
-        if (update is not null)
-            AvailableUpdate = update;
+        UpdateStatus = L.T("Buscando actualizaciones...");
+        try
+        {
+            AvailableUpdate = await _updateChecker.CheckForUpdateAsync();
+        }
+        catch
+        {
+            UpdateStatus = L.T("No se pudo comprobar si hay una versión nueva.");
+            return;
+        }
+
+        if (AvailableUpdate is null)
+            UpdateStatus = L.T("Tienes la última versión.");
+        else if (AutoUpdate && _updater?.CanInstall(AvailableUpdate) == true)
+            await DownloadUpdateAsync(_updater, AvailableUpdate);
+        else
+            UpdateStatus = L.T("Hay una versión nueva: {0}.", AvailableUpdate.LatestVersion);
+    }
+
+    /// <summary>The button of the header: restarts, downloads, or opens the page if the app cannot replace itself.</summary>
+    private async Task UpdateAsync()
+    {
+        if (AvailableUpdate is null)
+            return;
+        if (_updater?.CanInstall(AvailableUpdate) != true)
+        {
+            OpenExternalUrl(AvailableUpdate.ReleaseUrl);
+            return;
+        }
+
+        if (!IsUpdateReady && !await DownloadUpdateAsync(_updater, AvailableUpdate))
+        {
+            OpenExternalUrl(AvailableUpdate.ReleaseUrl);
+            return;
+        }
+        _updater.RestartRequested = true;
+        _desktop.Close();
+    }
+
+    private async Task<bool> DownloadUpdateAsync(AppUpdater updater, AppUpdateInfo update)
+    {
+        UpdateStatus = L.T("Descargando la versión {0}...", update.LatestVersion);
+        try
+        {
+            await updater.DownloadAsync(update);
+            IsUpdateReady = true;
+            UpdateStatus = L.T("La versión {0} está lista. Se instalará al cerrar la app.", update.LatestVersion);
+            return true;
+        }
+        catch
+        {
+            UpdateStatus = L.T("No se pudo descargar la versión {0}. Se intentará de nuevo al abrir la app.", update.LatestVersion);
+            return false;
+        }
     }
 
     private async Task ConnectAndLoadGamesAsync()
@@ -632,21 +965,22 @@ public sealed class MainViewModel : ObservableObject
         ErrorMessage = null;
         if (string.IsNullOrWhiteSpace(SteamProfileInput))
         {
-            ErrorMessage = "Introduce tu SteamID64, enlace de perfil o nombre de usuario de Steam.";
+            ErrorMessage = L.T("Introduce tu SteamID64, enlace de perfil o nombre de usuario de Steam.");
             return;
         }
 
         IsBusyGames = true;
-        StatusMessage = "Conectando con Steam y cargando biblioteca...";
+        StatusMessage = L.T("Conectando con Steam y cargando biblioteca...");
         try
         {
             var steamId = await _steamService.ResolveSteamId64Async(SteamProfileInput, SteamApiKey);
             ResolvedSteamId64 = steamId;
+            _ = LoadConnectedAccountAsync(steamId);
 
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
 
             _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
-            var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            var (games, isLocal) = await LoadGamesAsync(steamId);
             MarkInstalledGames(games);
             _userLibraryGames = games;
             if (games.Count > 0)
@@ -656,19 +990,95 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(IsShowingStoreResults));
             ApplyGameFilter();
 
-            IsSettingsExpanded = false;
-            StatusMessage = _userLibraryGames.Count > 0
-                ? $"Conectado ({steamId}). {_userLibraryGames.Count} juegos encontrados en tu biblioteca."
-                : $"Conectado ({steamId}). Tu lista de juegos está vacía o en privado; usa el buscador de arriba para buscar cualquier juego por nombre o AppID.";
+            // Without games the user still needs the settings: the API key or another account.
+            IsSettingsExpanded = _userLibraryGames.Count == 0;
+            if (IsSettingsExpanded)
+                SettingsTab = "account";
+            var hasKey = !string.IsNullOrWhiteSpace(SteamApiKey);
+            if (_userLibraryGames.Count == 0 && !hasKey)
+            {
+                ErrorMessage = L.T("No se pudo cargar tu biblioteca: Steam no la entrega sin una API Key y en este PC no hay datos de esa cuenta.");
+                NeedsApiKey = true;
+            }
+
+            StatusMessage = isLocal
+                ? L.T("Conectado ({0}). {1} juegos leídos de Steam en este PC.{2}", steamId, _userLibraryGames.Count, (hasKey ? "" : L.T(" Con una API Key verás también los que no has jugado.")))
+                : _userLibraryGames.Count > 0
+                ? L.T("Conectado ({0}). {1} juegos encontrados en tu biblioteca.", steamId, _userLibraryGames.Count)
+                : !hasKey
+                ? L.T("Conectado ({0}). Añade una API Key o busca un juego por nombre.", steamId)
+                : L.T("Conectado ({0}). Tu lista de juegos está vacía o en privado; usa el buscador de arriba para buscar cualquier juego por nombre o AppID.", steamId);
         }
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
-            StatusMessage = "No se pudo conectar con Steam.";
+            StatusMessage = L.T("No se pudo conectar con Steam.");
         }
         finally
         {
             IsBusyGames = false;
+        }
+    }
+
+    private async Task LoadConnectedAccountAsync(string steamId)
+    {
+        // Until Steam answers: the name saved on this computer, or the SteamID.
+        if (ConnectedAccount?.SteamId64 != steamId)
+            ConnectedAccount = DetectedAccounts.FirstOrDefault(a => a.SteamId64 == steamId) ?? new SteamAccount(steamId, steamId);
+        var profile = await _steamService.GetProfileAsync(steamId);
+        if (profile is not null && ResolvedSteamId64 == steamId)
+            ConnectedAccount = profile;
+    }
+
+    /// <summary>Asks Steam first. Without an answer, uses what the Steam client keeps on this computer.</summary>
+    private async Task<(List<SteamGame> Games, bool IsLocal)> LoadGamesAsync(string steamId)
+    {
+        try
+        {
+            var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            if (games.Count > 0)
+                return (games, false);
+        }
+        catch
+        {
+            var games = await LoadLocalGamesAsync(steamId);
+            if (games.Count == 0)
+                throw;
+            return (games, true);
+        }
+
+        var local = await LoadLocalGamesAsync(steamId);
+        return (local, local.Count > 0);
+    }
+
+    private async Task<List<SteamGame>> LoadLocalGamesAsync(string steamId)
+    {
+        var played = await Task.Run(() => LocalSteamLibraryService.GetPlayedGames(_steamLocator, steamId));
+        var names = await _steamService.GetStoreNamesAsync(played.Select(g => g.AppId));
+        return played
+            // Steam's own tools are installed but never played, and they are not in the store.
+            .Where(g => names.ContainsKey(g.AppId) || (g.Name.Length > 0 && g.PlaytimeMinutes > 0))
+            .Select(g => new SteamGame { AppId = g.AppId, Name = names.GetValueOrDefault(g.AppId, g.Name), PlaytimeMinutes = g.PlaytimeMinutes })
+            .ToList();
+    }
+
+    private async Task<(List<AchievementItem> Items, bool IsLocal)> LoadAchievementsAsync(int appId, CancellationToken ct)
+    {
+        try
+        {
+            return (await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, appId, SteamApiKey, ct), false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            var steamId = ResolvedSteamId64;
+            var items = await Task.Run(() => LocalSteamLibraryService.GetAchievements(_steamLocator, steamId, appId), ct);
+            if (items.Count == 0)
+                throw;
+
+            var percentages = await _steamService.GetGlobalPercentagesAsync(appId, ct);
+            foreach (var item in items)
+                item.GlobalUnlockPercent = percentages.TryGetValue(item.ApiName, out var percent) ? percent : null;
+            return (items, true);
         }
     }
 
@@ -682,7 +1092,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         IsBusyGames = true;
-        StatusMessage = $"Buscando '{GameSearchQuery}' en la tienda de Steam...";
+        StatusMessage = L.T("Buscando '{0}' en la tienda de Steam...", GameSearchQuery);
         try
         {
             var hits = await _steamService.SearchSteamStoreGamesAsync(GameSearchQuery);
@@ -693,12 +1103,12 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(ShelfGames));
 
             StatusMessage = hits.Count > 0
-                ? $"Se encontraron {hits.Count} juegos en Steam para '{GameSearchQuery}'."
-                : $"No se encontraron juegos en Steam para '{GameSearchQuery}'.";
+                ? L.T("Se encontraron {0} juegos en Steam para '{1}'.", hits.Count, GameSearchQuery)
+                : L.T("No se encontraron juegos en Steam para '{0}'.", GameSearchQuery);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"Error al buscar en Steam Store: {ex.Message}";
+            ErrorMessage = L.T("Error al buscar en Steam Store: {0}", ex.Message);
         }
         finally
         {
@@ -743,7 +1153,7 @@ public sealed class MainViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(ResolvedSteamId64))
         {
-            ErrorMessage = "Primero conecta tu perfil de Steam para comprobar tus logros.";
+            ErrorMessage = L.T("Primero conecta tu perfil de Steam para comprobar tus logros.");
             return;
         }
 
@@ -753,14 +1163,14 @@ public sealed class MainViewModel : ObservableObject
 
         ErrorMessage = null;
         IsBusyAchievements = true;
-        StatusMessage = $"Descargando logros de {game.Name}...";
+        StatusMessage = L.T("Descargando logros de {0}...", game.Name);
         var prevApiName = preserveSelection ? SelectedAchievement?.ApiName : null;
         if (!preserveSelection)
             SelectedAchievement = null;
 
         try
         {
-            var items = await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, game.AppId, SteamApiKey, ct);
+            var (items, isLocal) = await LoadAchievementsAsync(game.AppId, ct);
             if (ct.IsCancellationRequested) return;
 
             // Attach locally cached guides and user pins/tags
@@ -769,7 +1179,7 @@ public sealed class MainViewModel : ObservableObject
             foreach (var item in items)
             {
                 var key = SettingsService.BuildCacheKey(game.AppId, item.ApiName);
-                if (cache.TryGetValue(key, out var guide))
+                if (cache.TryGetValue(key, out var guide) && guide.Language == L.Language)
                     item.Guide = guide;
                 if (notes.TryGetValue(key, out var note))
                 {
@@ -793,8 +1203,10 @@ public sealed class MainViewModel : ObservableObject
                 : DisplayedAchievements.FirstOrDefault();
 
             StatusMessage = MissingCount > 0
-                ? $"{game.Name}: {UnlockedCount} completados, te faltan {MissingCount} logros."
-                : $"¡Felicidades! Tienes el 100% de los logros de {game.Name} ({UnlockedCount}/{TotalCount}).";
+                ? L.T("{0}: {1} completados, te faltan {2} logros.", game.Name, UnlockedCount, MissingCount)
+                : L.T("¡Felicidades! Tienes el 100% de los logros de {0} ({1}/{2}).", game.Name, UnlockedCount, TotalCount);
+            if (isLocal)
+                StatusMessage += L.T(" Datos de Steam en este PC.");
         }
         catch (OperationCanceledException)
         {
@@ -806,7 +1218,8 @@ public sealed class MainViewModel : ObservableObject
             NotifyAchievementSummaryChanged();
             ApplyAchievementFilterAndSort();
             ErrorMessage = ex.Message;
-            StatusMessage = $"No se pudieron cargar los logros de {game.Name}.";
+            NeedsApiKey = ex is SteamDataException && string.IsNullOrWhiteSpace(SteamApiKey);
+            StatusMessage = L.T("No se pudieron cargar los logros de {0}.", game.Name);
         }
         finally
         {
@@ -904,7 +1317,7 @@ public sealed class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             if (!ct.IsCancellationRequested)
-                achievement.GuideError = $"No se pudo cargar la guía: {ex.Message}";
+                achievement.GuideError = L.T("No se pudo cargar la guía: {0}", ex.Message);
         }
         finally
         {
@@ -920,7 +1333,7 @@ public sealed class MainViewModel : ObservableObject
         var missing = _allAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
         if (missing.Count == 0)
         {
-            StatusMessage = "Todos los logros faltantes ya tienen su guía cargada.";
+            StatusMessage = L.T("Todos los logros faltantes ya tienen su guía cargada.");
             return;
         }
 
@@ -938,7 +1351,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 ct.ThrowIfCancellationRequested();
                 done++;
-                StatusMessage = $"Buscando guía {done} de {missing.Count}: {ach.DisplayName}...";
+                StatusMessage = L.T("Buscando guía {0} de {1}: {2}...", done, missing.Count, ach.DisplayName);
 
                 ach.IsLoadingGuide = true;
                 try
@@ -961,11 +1374,11 @@ public sealed class MainViewModel : ObservableObject
                 await Task.Delay(450, ct);
             }
 
-            StatusMessage = $"¡Listo! Se cargaron guías para {done} logros faltantes de {game.Name}.";
+            StatusMessage = L.T("¡Listo! Se cargaron guías para {0} logros faltantes de {1}.", done, game.Name);
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = $"Búsqueda masiva detenida ({done} de {missing.Count} procesados).";
+            StatusMessage = L.T("Búsqueda masiva detenida ({0} de {1} procesados).", done, missing.Count);
         }
         finally
         {
@@ -984,29 +1397,29 @@ public sealed class MainViewModel : ObservableObject
 
         var safeName = string.Concat(SelectedGame.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var sb = new StringBuilder();
-        sb.AppendLine($"# Logros faltantes — {SelectedGame.Name} (AppID {SelectedGame.AppId})");
+        sb.AppendLine(L.T("# Logros faltantes — {0} (AppID {1})", SelectedGame.Name, SelectedGame.AppId));
         sb.AppendLine();
-        sb.AppendLine($"Progreso: **{UnlockedCount} / {TotalCount}** ({CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture)}%) • Faltan **{MissingCount}**");
+        sb.AppendLine(L.T("Progreso: **{0} / {1}** ({2}%) • Faltan **{3}**", UnlockedCount, TotalCount, CompletionPercent.ToString("0.0", CultureInfo.InvariantCulture), MissingCount));
         sb.AppendLine();
 
         foreach (var ach in missing)
         {
             sb.AppendLine($"## ☐ {ach.DisplayName}");
             if (ach.HasDifferentEnglishName)
-                sb.AppendLine($"*Nombre en inglés:* {ach.DisplayNameEnglish}");
-            sb.AppendLine($"- **Rareza global:** {ach.RarityLabel}");
-            sb.AppendLine($"- **Descripción:** {ach.EffectiveDescription}");
+                sb.AppendLine(L.T("*Nombre en inglés:* {0}", ach.DisplayNameEnglish));
+            sb.AppendLine(L.T("- **Rareza global:** {0}", ach.RarityLabel));
+            sb.AppendLine(L.T("- **Descripción:** {0}", ach.EffectiveDescription));
 
             if (ach.Guide is not null)
             {
                 sb.AppendLine();
-                sb.AppendLine("### Pequeña guía");
+                sb.AppendLine(L.T("### Pequeña guía"));
                 sb.AppendLine(ach.Guide.SummaryText);
 
                 if (ach.Guide.Sources.Count > 0)
                 {
                     sb.AppendLine();
-                    sb.AppendLine("**Fuentes:**");
+                    sb.AppendLine(L.T("**Fuentes:**"));
                     foreach (var src in ach.Guide.Sources)
                         sb.AppendLine($"- [{src.Title}]({src.Url}) ({src.SourceName})");
                 }
@@ -1017,11 +1430,11 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var savedAs = await _desktop.SaveTextAsync(
-            "Exportar logros faltantes y guías",
-            $"Logros_Faltantes_{safeName}.md",
+            L.T("Exportar logros faltantes y guías"),
+            L.T("Logros_Faltantes_{0}.md", safeName),
             sb.ToString());
         if (savedAs is not null)
-            StatusMessage = $"Checklist exportado en {savedAs}";
+            StatusMessage = L.T("Checklist exportado en {0}", savedAs);
     }
 
     private void LaunchSelectedGame()
@@ -1066,7 +1479,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         ErrorMessage = null;
-        StatusMessage = $"Comparando logros de {SelectedGame.Name} con '{FriendProfileInput.Trim()}'...";
+        StatusMessage = L.T("Comparando logros de {0} con '{1}'...", SelectedGame.Name, FriendProfileInput.Trim());
         try
         {
             var friendId = await _steamService.ResolveSteamId64Async(FriendProfileInput, SteamApiKey);
@@ -1083,12 +1496,12 @@ public sealed class MainViewModel : ObservableObject
                 if (!item.IsUnlocked && !fUnlocked) bothMissing++;
             }
 
-            FriendComparisonSummary = $"Amigo: {friendUnlockedCount}/{_allAchievements.Count} • Faltan a ambos: {bothMissing}";
-            StatusMessage = $"Comparación completada ({FriendComparisonSummary}).";
+            FriendComparisonSummary = L.T("Amigo: {0}/{1} • Faltan a ambos: {2}", friendUnlockedCount, _allAchievements.Count, bothMissing);
+            StatusMessage = L.T("Comparación completada ({0}).", FriendComparisonSummary);
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"No se pudo comparar con el amigo: {ex.Message}";
+            ErrorMessage = L.T("No se pudo comparar con el amigo: {0}", ex.Message);
         }
     }
 
@@ -1106,17 +1519,44 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         var trimmed = text.Length > 1500 ? text[..1500] : text;
-        var url = $"https://translate.google.com/?sl=auto&tl=es&text={Uri.EscapeDataString(trimmed)}";
+        var url = $"https://translate.google.com/?sl=auto&tl={L.Language}&text={Uri.EscapeDataString(trimmed)}";
         OpenExternalUrl(url);
     }
 
     private async Task SaveAiSettingsAsync()
     {
         await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
-        ShowToast("Configuración de IA guardada");
-        StatusMessage = AiProvider == AiGuideSummarizer.ProviderNone
-            ? "IA desactivada (modo 100% sin IA)."
-            : $"Configuración de IA guardada ({AiProvider}). Pulsa 'Actualizar' en un logro para regenerar su guía.";
+        ShowToast(L.T("Configuración de IA guardada"));
+        if (AiProvider == AiGuideSummarizer.ProviderNone)
+        {
+            StatusMessage = L.T("IA desactivada (modo 100% sin IA).");
+            return;
+        }
+
+        StatusMessage = L.T("Configuración de IA guardada ({0}). Pulsa 'Actualizar' en un logro para regenerar su guía.", L.T(AiProvider));
+        using var cts = _aiTestCts = new CancellationTokenSource();
+        IsAiConnected = false;
+        AiStatus = L.T("Probando la conexión...");
+        try
+        {
+            await _guideService.TestAiAsync(BuildCurrentSettings(), cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            IsAiConnected = true;
+            AiStatus = L.T("Conexión correcta. La IA ya puede resumir tus guías.");
+        }
+        catch (OperationCanceledException)
+        {
+            // The user changed a field during the test, which already removed the status.
+        }
+        catch (AiSummaryException ex)
+        {
+            if (!cts.IsCancellationRequested)
+                AiStatus = ex.Message;
+        }
+        finally
+        {
+            _aiTestCts = null;
+        }
     }
 
     private async Task ClearAllDataAsync()
@@ -1124,9 +1564,16 @@ public sealed class MainViewModel : ObservableObject
         await _settingsService.ClearAllDataAsync();
         SteamProfileInput = string.Empty;
         SteamApiKey = string.Empty;
+        SettingsTab = "account";
         ResolvedSteamId64 = string.Empty;
-        AiProvider = AiGuideSummarizer.ProviderNone;
+        ConnectedAccount = null;
+        var defaults = new AppSettings();
+        AiProvider = defaults.AiProvider;
+        OpenAiEndpoint = defaults.OpenAiEndpoint;
+        OpenAiModel = defaults.OpenAiModel;
         GeminiApiKey = string.Empty;
+        OpenRouterApiKey = string.Empty;
+        OpenAiApiKey = string.Empty;
         _userLibraryGames.Clear();
         _allAchievements.Clear();
         DisplayedGames.Clear();
@@ -1139,8 +1586,8 @@ public sealed class MainViewModel : ObservableObject
         ClearFriendComparison();
         NotifyAchievementSummaryChanged();
         IsSettingsExpanded = true;
-        ShowToast("Datos locales borrados");
-        StatusMessage = "Configura tu perfil de Steam para comenzar.";
+        ShowToast(L.T("Datos locales borrados"));
+        StatusMessage = L.T("Configura tu perfil de Steam para comenzar.");
     }
 
     private void ClearAchievementFilters()
@@ -1169,6 +1616,13 @@ public sealed class MainViewModel : ObservableObject
             AiProvider = AiProvider,
             GeminiApiKey = GeminiApiKey.Trim(),
             GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? "gemini-3.1-flash-lite" : GeminiModel.Trim(),
+            OpenRouterApiKey = OpenRouterApiKey.Trim(),
+            OpenAiEndpoint = OpenAiEndpoint.Trim(),
+            OpenAiApiKey = OpenAiApiKey.Trim(),
+            OpenAiModel = OpenAiModel.Trim(),
+            OpenRouterModel = string.IsNullOrWhiteSpace(OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : OpenRouterModel.Trim(),
+            Language = _language,
+            AutoUpdate = AutoUpdate,
             OllamaEndpoint = string.IsNullOrWhiteSpace(OllamaEndpoint) ? "http://localhost:11434" : OllamaEndpoint.Trim(),
             OllamaModel = string.IsNullOrWhiteSpace(OllamaModel) ? "llama3.2" : OllamaModel.Trim()
         };
@@ -1210,7 +1664,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            ErrorMessage = $"No se pudo abrir {uri}: {ex.Message}";
+            ErrorMessage = L.T("No se pudo abrir {0}: {1}", uri, ex.Message);
         }
     }
 
@@ -1220,7 +1674,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         await _desktop.CopyTextAsync(text);
-        ShowToast("Enlace copiado al portapapeles");
-        StatusMessage = "Enlace copiado al portapapeles.";
+        ShowToast(L.T("Enlace copiado al portapapeles"));
+        StatusMessage = L.T("Enlace copiado al portapapeles");
     }
 }

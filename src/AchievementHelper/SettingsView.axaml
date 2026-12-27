@@ -1,0 +1,414 @@
+<UserControl x:Class="AchievementHelper.SettingsView"
+             xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:AchievementHelper.Controls"
+             xmlns:l="using:AchievementHelper.Localization"
+             xmlns:m="using:AchievementHelper.Models"
+             xmlns:vm="using:AchievementHelper.ViewModels"
+             x:DataType="vm:MainViewModel">
+    <UserControl.KeyBindings>
+        <KeyBinding Gesture="Escape" Command="{Binding ToggleSettingsCommand}" />
+    </UserControl.KeyBindings>
+
+    <Panel>
+        <!-- A click outside the dialog closes it -->
+        <Border x:Name="Scrim" Background="{StaticResource ScrimBrush}" />
+
+        <Border Classes="dialog" KeyboardNavigation.TabNavigation="Cycle">
+            <Grid ColumnDefinitions="190,*">
+                <Border Background="{StaticResource SideBrush}" Padding="8,16">
+                    <StackPanel x:Name="Tabs" Spacing="2">
+                        <TextBlock Classes="heading accent" Text="{l:T 'Ajustes'}" Margin="10,0,0,12" />
+                        <RadioButton GroupName="SettingsTabs"
+                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account, Mode=OneWay}"
+                                     Theme="{StaticResource SideTabTheme}"
+                                     ctrl:Icon.Data="{StaticResource IconUser}"
+                                     Content="{l:T 'Cuenta de Steam'}"
+                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="account" />
+                        <RadioButton GroupName="SettingsTabs"
+                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai, Mode=OneWay}"
+                                     Theme="{StaticResource SideTabTheme}"
+                                     ctrl:Icon.Data="{StaticResource IconSpark}"
+                                     Content="{l:T 'Guías con IA'}"
+                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="ai" />
+                        <RadioButton GroupName="SettingsTabs"
+                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app, Mode=OneWay}"
+                                     Theme="{StaticResource SideTabTheme}"
+                                     ctrl:Icon.Data="{StaticResource IconSettings}"
+                                     Content="{l:T 'Aplicación'}"
+                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="app" />
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                    <DockPanel Margin="20,12,12,10">
+                        <Button DockPanel.Dock="Right" Classes="icon"
+                                ctrl:Icon.Data="{StaticResource IconClose}"
+                                Theme="{StaticResource LinkButtonTheme}"
+                                AutomationProperties.Name="{l:T 'Cerrar los ajustes'}"
+                                ToolTip.Tip="{l:T 'Cerrar los ajustes'}"
+                                Command="{Binding ToggleSettingsCommand}" />
+                        <Panel VerticalAlignment="Center">
+                            <TextBlock Classes="title" Text="{l:T 'Cuenta de Steam'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account}" />
+                            <TextBlock Classes="title" Text="{l:T 'Guías con IA'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai}" />
+                            <TextBlock Classes="title" Text="{l:T 'Aplicación'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app}" />
+                        </Panel>
+                    </DockPanel>
+
+                    <ScrollViewer Grid.Row="1">
+                        <Panel Margin="20,0,20,20">
+                            <StackPanel Spacing="8" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account}">
+                                <Border Classes="card setting" IsVisible="{Binding HasConnectedProfile}">
+                                    <DockPanel HorizontalSpacing="14">
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                Content="{l:T 'Ver perfil'}"
+                                                ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                Command="{Binding OpenUrlCommand}"
+                                                CommandParameter="{Binding ProfileUrl}" />
+                                        <Border DockPanel.Dock="Left" Classes="picture avatar">
+                                            <Panel>
+                                                <ctrl:Icon Data="{StaticResource IconUser}" />
+                                                <Image ctrl:RemoteImage.Url="{Binding ConnectedAccount.AvatarUrl}" Stretch="UniformToFill" />
+                                            </Panel>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="heading accent" Text="{Binding ConnectedAccount.Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Classes="caption" Text="{Binding ResolvedSteamId64, StringFormat='SteamID {0}'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <!-- Accounts found on this computer -->
+                                <StackPanel Spacing="8" IsVisible="{Binding !!DetectedAccounts.Count}">
+                                    <TextBlock Classes="caption" Text="{l:T 'Cuentas de Steam en este PC'}" />
+                                    <ItemsControl ItemsSource="{Binding DetectedAccounts}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Spacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="m:SteamAccount">
+                                                <Border Classes="card setting">
+                                                    <DockPanel HorizontalSpacing="12">
+                                                        <Button DockPanel.Dock="Right"
+                                                                Content="{l:T 'Usar'}"
+                                                                AutomationProperties.Name="{Binding Name, StringFormat={l:T 'Usar la cuenta {0}'}}"
+                                                                ToolTip.Tip="{Binding SteamId64, StringFormat={l:T 'Conectar con SteamID {0}'}}"
+                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).UseDetectedAccountCommand}"
+                                                                CommandParameter="{Binding SteamId64}" />
+                                                        <ctrl:Icon DockPanel.Dock="Left" Data="{StaticResource IconUser}" VerticalAlignment="Center" />
+                                                        <TextBlock Classes="label" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <Border Classes="card setting">
+                                    <StackPanel Spacing="6">
+                                        <DockPanel>
+                                            <TextBlock Classes="label" Text="{l:T 'Perfil de Steam (URL, Vanity ID o SteamID64)'}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBox Text="{Binding SteamProfileInput}"
+                                                 AutomationProperties.Name="{l:T 'Perfil de Steam'}"
+                                                 PlaceholderText="{l:T 'Ej: https://steamcommunity.com/id/tu_usuario o 7656119...'}">
+                                            <TextBox.KeyBindings>
+                                                <KeyBinding Gesture="Enter" Command="{Binding ConnectAndLoadGamesCommand}" />
+                                            </TextBox.KeyBindings>
+                                        </TextBox>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Si tu perfil es privado, la app usa los datos que Steam guarda en este PC.'}" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Classes="card setting">
+                                    <StackPanel Spacing="6">
+                                        <DockPanel>
+                                            <Button Content="{l:T 'Cómo obtenerla'}"
+                                                    DockPanel.Dock="Right"
+                                                    ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                    Theme="{StaticResource LinkButtonTheme}"
+                                                    ToolTip.Tip="{l:T 'Abrir la guía paso a paso en la web'}"
+                                                    Command="{Binding OpenUrlCommand}"
+                                                    CommandParameter="https://vasitos.github.io/AchievementHelper/#api-key" />
+                                            <TextBlock Classes="label" Text="{l:T 'Steam Web API Key (Opcional)'}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBox Text="{Binding SteamApiKey}"
+                                                 AutomationProperties.Name="{l:T 'Steam Web API Key'}"
+                                                 PasswordChar="●"
+                                                 RevealPassword="{Binding ShowApiKeys}"
+                                                 PlaceholderText="{l:T 'Opcional: para ver tu biblioteca completa'}">
+                                            <TextBox.InnerRightContent>
+                                                <ToggleButton Classes="icon"
+                                                              ctrl:Icon.Data="{StaticResource IconEye}"
+                                                              Theme="{StaticResource SegmentedToggleTheme}"
+                                                              IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
+                                                              AutomationProperties.Name="{l:T 'Mostrar claves API'}"
+                                                              ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
+                                            </TextBox.InnerRightContent>
+                                        </TextBox>
+                                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Con ella se carga tu biblioteca completa. Sin ella, la app usa los juegos que ya has jugado en este PC.'}" />
+                                    </StackPanel>
+                                </Border>
+                                <Button Content="{l:T 'Conectar y cargar juegos'}"
+                                        HorizontalAlignment="Right"
+                                        Theme="{StaticResource PrimaryButtonTheme}"
+                                        Command="{Binding ConnectAndLoadGamesCommand}" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="8" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai}">
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <ComboBox DockPanel.Dock="Right" Width="200" VerticalAlignment="Center"
+                                                  ItemsSource="{Binding AiProviderOptions}"
+                                                  ItemTemplate="{StaticResource TranslatedOption}"
+                                                  AutomationProperties.Name="{l:T 'Resumen con IA'}"
+                                                  SelectedItem="{Binding AiProvider, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Resumen con IA (Opcional)'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Resume cada guía en el idioma de la app y conserva los enlaces a las fuentes.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Classes="card setting" IsVisible="{Binding IsOpenRouterSelected}">
+                                    <StackPanel Spacing="14">
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <Button Content="{l:T 'Crear clave'}"
+                                                        DockPanel.Dock="Right"
+                                                        ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                        Theme="{StaticResource LinkButtonTheme}"
+                                                        ToolTip.Tip="{l:T 'Crear una clave en OpenRouter'}"
+                                                        Command="{Binding OpenUrlCommand}"
+                                                        CommandParameter="https://openrouter.ai/settings/keys" />
+                                                <TextBlock Classes="label" Text="{l:T 'OpenRouter API Key'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding OpenRouterApiKey}"
+                                                     AutomationProperties.Name="{l:T 'OpenRouter API Key'}"
+                                                     PasswordChar="●"
+                                                     RevealPassword="{Binding ShowApiKeys}"
+                                                     PlaceholderText="sk-or-...">
+                                                <TextBox.InnerRightContent>
+                                                    <ToggleButton Classes="icon"
+                                                                  ctrl:Icon.Data="{StaticResource IconEye}"
+                                                                  Theme="{StaticResource SegmentedToggleTheme}"
+                                                                  IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
+                                                                  AutomationProperties.Name="{l:T 'Mostrar claves API'}"
+                                                                  ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
+                                                </TextBox.InnerRightContent>
+                                            </TextBox>
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Con una cuenta gratis y sin créditos puedes hacer 50 consultas al día a los modelos gratis.'}" />
+                                        </StackPanel>
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Modelo OpenRouter'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OpenRouterModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo OpenRouter'}"
+                                                      ToolTip.Tip="{l:T 'openrouter/free elige un modelo gratis en cada consulta'}"
+                                                      PlaceholderText="openrouter/free" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <Border Classes="card setting" IsVisible="{Binding IsOpenAiCompatibleSelected}">
+                                    <StackPanel Spacing="14">
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Dirección (URL base)'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding OpenAiEndpoint}"
+                                                     AutomationProperties.Name="{l:T 'Dirección (URL base)'}"
+                                                     PlaceholderText="https://api.openai.com/v1" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Sirve cualquier servicio compatible con OpenAI, como Groq, Mistral o LM Studio en tu PC.'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       IsVisible="{Binding OpenAiEndpoint, Converter={StaticResource StrEquals}, ConverterParameter=https://text.pollinations.ai/v1}"
+                                                       Text="{l:T 'Viene con Pollinations: gratis y sin clave, con una respuesta cada 45 segundos. Recibe el juego, el logro y los textos de la guía. Si no lo quieres, elige «Ninguno».'}" />
+                                        </StackPanel>
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'API key (opcional)'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding OpenAiApiKey}"
+                                                     AutomationProperties.Name="{l:T 'API key (opcional)'}"
+                                                     PasswordChar="●"
+                                                     RevealPassword="{Binding ShowApiKeys}"
+                                                     PlaceholderText="sk-...">
+                                                <TextBox.InnerRightContent>
+                                                    <ToggleButton Classes="icon"
+                                                                  ctrl:Icon.Data="{StaticResource IconEye}"
+                                                                  Theme="{StaticResource SegmentedToggleTheme}"
+                                                                  IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
+                                                                  AutomationProperties.Name="{l:T 'Mostrar claves API'}"
+                                                                  ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
+                                                </TextBox.InnerRightContent>
+                                            </TextBox>
+                                        </StackPanel>
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Modelo'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OpenAiModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo'}"
+                                                      PlaceholderText="{l:T 'Nombre del modelo'}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <Border Classes="card setting" IsVisible="{Binding IsGeminiSelected}">
+                                    <StackPanel Spacing="14">
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <Button Content="{l:T 'Crear gratis'}"
+                                                        DockPanel.Dock="Right"
+                                                        ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                        Theme="{StaticResource LinkButtonTheme}"
+                                                        ToolTip.Tip="{l:T 'Crear una clave gratis en Google AI Studio'}"
+                                                        Command="{Binding OpenUrlCommand}"
+                                                        CommandParameter="https://aistudio.google.com/apikey" />
+                                                <TextBlock Classes="label" Text="{l:T 'Gemini API Key (nivel gratuito disponible)'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding GeminiApiKey}"
+                                                     AutomationProperties.Name="{l:T 'Gemini API Key'}"
+                                                     PasswordChar="●"
+                                                     RevealPassword="{Binding ShowApiKeys}"
+                                                     PlaceholderText="AIza...">
+                                                <TextBox.InnerRightContent>
+                                                    <ToggleButton Classes="icon"
+                                                                  ctrl:Icon.Data="{StaticResource IconEye}"
+                                                                  Theme="{StaticResource SegmentedToggleTheme}"
+                                                                  IsChecked="{Binding ShowApiKeys, Mode=TwoWay}"
+                                                                  AutomationProperties.Name="{l:T 'Mostrar claves API'}"
+                                                                  ToolTip.Tip="{l:T 'Mostrar u ocultar claves API'}" />
+                                                </TextBox.InnerRightContent>
+                                            </TextBox>
+                                        </StackPanel>
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Modelo Gemini'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding GeminiModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo Gemini'}"
+                                                      PlaceholderText="gemini-3.1-flash-lite" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <Border Classes="card setting" IsVisible="{Binding IsOllamaSelected}">
+                                    <StackPanel Spacing="14">
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Endpoint de Ollama Local'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBox Text="{Binding OllamaEndpoint}"
+                                                     AutomationProperties.Name="{l:T 'Endpoint de Ollama Local'}"
+                                                     PlaceholderText="http://localhost:11434" />
+                                        </StackPanel>
+                                        <StackPanel Spacing="6">
+                                            <DockPanel>
+                                                <TextBlock Classes="label" Text="{l:T 'Modelo Ollama'}" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ComboBox IsEditable="True"
+                                                      ItemsSource="{Binding AiModels}"
+                                                      Text="{Binding OllamaModel, Mode=TwoWay}"
+                                                      DropDownOpened="OnModelsOpened"
+                                                      AutomationProperties.Name="{l:T 'Modelo Ollama'}"
+                                                      PlaceholderText="llama3.2" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <DockPanel HorizontalSpacing="16">
+                                    <Button DockPanel.Dock="Right" VerticalAlignment="Top"
+                                            Content="{l:T 'Guardar y probar'}"
+                                            ToolTip.Tip="{l:T 'Guarda los datos y hace una consulta corta para comprobar que la IA responde'}"
+                                            Theme="{StaticResource PrimaryButtonTheme}"
+                                            Command="{Binding SaveAiSettingsCommand}" />
+                                    <TextBlock Classes.warning="{Binding !IsAiConnected}" Classes.success="{Binding IsAiConnected}"
+                                               Text="{Binding AiStatus}"
+                                               TextWrapping="Wrap" VerticalAlignment="Center"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </DockPanel>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app}">
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <ComboBox DockPanel.Dock="Right" Width="200" VerticalAlignment="Center"
+                                                  ItemsSource="{Binding LanguageOptions}"
+                                                  AutomationProperties.Name="{l:T 'Idioma'}"
+                                                  SelectedIndex="{Binding LanguageIndex, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Idioma'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Cambia los textos de la app y el idioma de los juegos y logros.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center" Padding="0" MinWidth="0"
+                                                  AutomationProperties.Name="{l:T 'Actualizar la app automáticamente'}"
+                                                  IsChecked="{Binding AutoUpdate, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Actualizar la app automáticamente'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Descarga la versión nueva y la instala al cerrar la app'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                Content="{l:T 'Buscar actualizaciones'}"
+                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                Command="{Binding CheckForUpdatesCommand}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Actualizaciones'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" Text="{Binding VersionText}" />
+                                            <TextBlock Classes="caption" Text="{Binding UpdateStatus}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding !!UpdateStatus.Length}"
+                                                       AutomationProperties.LiveSetting="Polite" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                Content="{l:T 'Limpiar datos'}"
+                                                ctrl:Icon.Data="{StaticResource IconTrash}"
+                                                Theme="{StaticResource DangerButtonTheme}">
+                                            <Button.Flyout>
+                                                <Flyout Placement="BottomEdgeAlignedRight">
+                                                    <StackPanel Spacing="10" MaxWidth="280">
+                                                        <TextBlock Classes="label" Text="{l:T '¿Borrar todos los datos de este PC?'}" TextWrapping="Wrap" />
+                                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                                   Text="{l:T 'Se borran tu perfil, las API Keys, las guías guardadas y los pines y etiquetas. No se puede deshacer.'}" />
+                                                        <Button Content="{l:T 'Borrar todo'}"
+                                                                ctrl:Icon.Data="{StaticResource IconTrash}"
+                                                                Theme="{StaticResource DangerButtonTheme}"
+                                                                HorizontalAlignment="Right"
+                                                                Command="{Binding ClearAllDataCommand}" />
+                                                    </StackPanel>
+                                                </Flyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Limpiar datos'}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Borrar perfil, API Keys, caché, pines y etiquetas guardados en este PC'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
+                        </Panel>
+                    </ScrollViewer>
+                </Grid>
+            </Grid>
+        </Border>
+    </Panel>
+</UserControl>

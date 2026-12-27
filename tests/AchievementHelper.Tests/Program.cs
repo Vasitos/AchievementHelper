@@ -1,7 +1,13 @@
+using System.Formats.Tar;
 using System.Globalization;
+using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using AchievementHelper;
 using AchievementHelper.Controls;
+using AchievementHelper.Localization;
 using AchievementHelper.Models;
 using AchievementHelper.Services;
 using AchievementHelper.Services.Platform;
@@ -13,6 +19,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
+L.Use("es"); // The computer that runs the tests can be in any language.
 int passed = 0;
 int failed = 0;
 
@@ -53,6 +60,10 @@ RunTest("SteamIdentityResolver parses SteamID64, profile URL, vanity URL, and ra
 
     var xmlId = SteamIdentityResolver.ExtractSteamId64FromProfileXml("<profile><steamID64>76561198000000003</steamID64></profile>");
     Assert(xmlId == "76561198000000003", "XML extraction failed");
+
+    var profile = SteamIdentityResolver.ParseProfileXml("<profile><steamID64>76561198000000003</steamID64><steamID><![CDATA[Ana & <Luis>]]></steamID><privacyState>private</privacyState><avatarMedium><![CDATA[https://example.com/a_medium.jpg]]></avatarMedium></profile>");
+    Assert(profile is { Name: "Ana & <Luis>", AvatarUrl: "https://example.com/a_medium.jpg" }, "Name or picture failed");
+    Assert(SteamIdentityResolver.ParseProfileXml("<response><error>x</error></response>") is null && SteamIdentityResolver.ParseProfileXml("<!DOCTYPE html>") is null, "Other answers must not be a profile");
 });
 
 RunTest("SteamApiParser parses GetOwnedGames JSON and Community XML", () =>
@@ -269,6 +280,12 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     var parsedOllama = AiGuideSummarizer.ParseOllamaResponseText(ollamaResp);
     Assert(parsedOllama is not null && parsedOllama.Contains("capitán", StringComparison.Ordinal), "Ollama response parse failed");
 
+    var routerReq = AiGuideSummarizer.BuildChatRequestJson("openrouter/free", "Resume este logro");
+    Assert(routerReq.Contains("\"model\":\"openrouter/free\"") && routerReq.Contains("\"content\":\"Resume este logro\""), "OpenRouter request failed");
+    Assert(AiGuideSummarizer.ParseChatResponseText("""{ "choices": [ { "message": { "content": " • Ve al templo. " } } ] }""") == "• Ve al templo.", "OpenRouter response parse failed");
+    foreach (var bad in new[] { """{ "error": { "code": 402, "message": "x" } }""", """{ "choices": [] }""", """{ "choices": [ { "message": { "content": null } } ] }""", "<html>" })
+        Assert(AiGuideSummarizer.ParseChatResponseText(bad) is null, $"'{bad}' has no answer");
+
     var hiddenPrompt = AiGuideSummarizer.BuildPrompt(
         new SteamGame { AppId = 1245620, Name = "ELDEN RING" },
         new AchievementItem { ApiName = "ACH_SECRET", DisplayName = "Señor del Círculo", DisplayNameEnglish = "Elden Lord", IsHidden = true, Description = "" },
@@ -311,6 +328,39 @@ RunTest("LocalSteamLibraryService parses libraryfolders.vdf and appmanifest_*.ac
     Assert(app is { AppId: 1091500, Name: "Cyberpunk 2077" }, "ACF parse failed");
 });
 
+RunTest("AiGuideSummarizer uses any service compatible with OpenAI and explains its errors", () =>
+{
+    var handler = new RecordingHandler();
+    var ai = new AiGuideSummarizer(new HttpClient(handler));
+    string? Ask(string endpoint, string key, string provider = AiGuideSummarizer.ProviderOpenAiCompatible) => ai.TrySummarizeGuideAsync(
+        new AppSettings { AiProvider = provider, OpenAiEndpoint = endpoint, OpenAiApiKey = key, OpenAiModel = "m" },
+        new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, "Texto").GetAwaiter().GetResult();
+    string Error(Func<string?> ask)
+    {
+        try { ask(); }
+        catch (AiSummaryException ex) { return ex.Message; }
+        throw new InvalidOperationException("An error was expected");
+    }
+
+    handler.Body = """{ "choices": [ { "message": { "content": "Hecho" } } ] }""";
+    Assert(Ask("https://ai.example.com/v1/", "KEY") == "Hecho" && handler.Url == "https://ai.example.com/v1/chat/completions" && handler.Key == "KEY", "The base address failed");
+    Assert(Ask("http://192.168.1.5:1234/v1/chat/completions", "") == "Hecho" && handler.Url == "http://192.168.1.5:1234/v1/chat/completions" && handler.Key is null, "A service without a key failed");
+    Assert(Ask("http://localhost:1234/v1", "KEY") == "Hecho", "A key may travel inside this computer");
+
+    handler.Url = null;
+    Assert(Error(() => Ask("http://ai.example.com/v1", "KEY")).Contains("https") && handler.Url is null, "The key must not travel unencrypted");
+    Error(() => Ask("file:///etc/passwd", ""));
+    Assert(Error(() => Ask("", "", AiGuideSummarizer.ProviderOpenRouter)).Contains("Falta la API key") && handler.Url is null, "A missing key must be explained without a request");
+    Assert(Ask("", "", AiGuideSummarizer.ProviderNone) is null, "Without AI there is no error");
+
+    foreach (var (status, expected) in new[] { (401, "rechazó"), (402, "sin créditos"), (429, "sin créditos"), (500, "HTTP 500") })
+    {
+        handler.Status = status;
+        var message = Error(() => Ask("https://ai.example.com/v1", "SECRET"));
+        Assert(message.Contains(expected) && !message.Contains("SECRET"), $"HTTP {status} gave '{message}'");
+    }
+});
+
 RunTest("SteamApiParser applies incremental stat progress and SteamGuideHtmlParser extracts images", () =>
 {
     const string statsJson = """{ "playerstats": { "stats": [ { "name": "KILLS", "value": 42 } ] } }""";
@@ -336,9 +386,61 @@ RunTest("UpdateCheckerService detects newer GitHub release version", () =>
     var update = UpdateCheckerService.ParseLatestReleaseJson(json, "1.0.0");
     Assert(update is not null && update.LatestVersion == "v1.1.0", "Update detection failed");
     Assert(UpdateCheckerService.ParseLatestReleaseJson(json, "1.1.0") is null, "Same version should not trigger update");
+    const string withAssets = """
+    { "tag_name": "v1.1.0", "html_url": "https://example.com", "assets": [
+      { "name": "a.exe", "browser_download_url": "https://example.com/a.exe", "digest": "sha256:ABC" },
+      { "name": "b.exe", "browser_download_url": "https://example.com/b.exe", "digest": null },
+      { "name": "c.exe" } ] }
+    """;
+    var assets = UpdateCheckerService.ParseLatestReleaseJson(withAssets, "1.0.0")!.Assets!;
+    Assert(assets.Count == 1 && assets[0] == new AppUpdateAsset("a.exe", "https://example.com/a.exe", "ABC"), "Only downloads with a hash can be installed");
     var built = typeof(UpdateCheckerService).Assembly.GetName().Version!;
     Assert(Version.Parse(UpdateCheckerService.CurrentVersion) == new Version(built.Major, built.Minor, built.Build), "CurrentVersion must match the built version");
 });
+
+RunTest("AppUpdater downloads, checks and installs a new version", () => InTempDirectory(dir =>
+{
+    using var archive = new MemoryStream();
+    using (var gzip = new GZipStream(archive, CompressionLevel.Fastest, leaveOpen: true))
+    using (var tar = new TarWriter(gzip))
+        tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "AchievementHelper") { DataStream = new MemoryStream("new"u8.ToArray()), Mode = (UnixFileMode)0b111_101_101 });
+
+    foreach (var (asset, content) in new[] { ("AchievementHelper-Portable-x64.exe", "new"u8.ToArray()), ("AchievementHelper-Linux-x64.tar.gz", archive.ToArray()) })
+    {
+        var data = Path.Combine(dir, asset);
+        var program = Path.Combine(dir, "program");
+        File.WriteAllText(program, "old");
+        var http = new HttpClient(new FixedAnswer(content));
+        AppUpdater Updater(string version) => new(http, asset, data, program, version);
+        AppUpdateInfo Update(string hash, string url = "https://github.com/Vasitos/AchievementHelper/releases/download/v2.0.0/x") => new("v2.0.0", "https://example.com", [new(asset, url, hash)]);
+        var good = Update(Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant());
+
+        Assert(Updater("1.0.0").CanInstall(good), "A valid update must be installable");
+        Assert(!Updater("0.0.0").CanInstall(good), "A development build must not replace itself");
+        Assert(!Updater("1.0.0").CanInstall(Update(good.Assets![0].Sha256, "https://example.com/x")), "Downloads must come from this repository");
+        Assert(!Updater("1.0.0").CanInstall(new AppUpdateInfo("v2.0.0", "https://example.com")), "A release without downloads cannot be installed");
+
+        try
+        {
+            Updater("1.0.0").DownloadAsync(Update(new string('0', 64))).GetAwaiter().GetResult();
+            Assert(false, "A wrong hash must be rejected");
+        }
+        catch (InvalidDataException) { }
+        Assert(!Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Any(), "A rejected download must be deleted");
+
+        Updater("1.0.0").DownloadAsync(good).GetAwaiter().GetResult();
+        var ready = Directory.EnumerateFiles(data, "*", SearchOption.AllDirectories).Single();
+        AppUpdater.Install(ready, program, int.MaxValue, restart: false);
+        Assert(File.ReadAllText(program) == "new", "The program was not replaced");
+        if (!OperatingSystem.IsWindows() && asset.EndsWith(".gz"))
+            Assert(File.GetUnixFileMode(program).HasFlag(UnixFileMode.UserExecute), "The program must be executable");
+
+        Updater("1.0.0").DeleteOldDownloads();
+        Assert(File.Exists(ready), "A newer download must stay");
+        Updater("2.0.0").DeleteOldDownloads();
+        Assert(!File.Exists(ready), "An installed download must be deleted");
+    }
+}));
 
 RunTest("MarkdownRenderer tokenizes bold, italic, and code cleanly", () =>
 {
@@ -439,9 +541,9 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
 {
     var keyring = new FakeKeyring();
     SettingsService NewService() => new(dir, new LinuxSecretProtector(keyring, Path.Combine(dir, "secret.key")));
-    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123" }).GetAwaiter().GetResult();
+    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123", OpenRouterApiKey = "ROUTER456", OpenAiApiKey = "OPENAI789", Language = "ja", AutoUpdate = false }).GetAwaiter().GetResult();
     var json = File.ReadAllText(Path.Combine(dir, "settings.json"));
-    Assert(!json.Contains("ABC123", StringComparison.Ordinal), "API key written in plain text");
+    Assert(!json.Contains("ABC123", StringComparison.Ordinal) && !json.Contains("ROUTER456", StringComparison.Ordinal) && !json.Contains("OPENAI789", StringComparison.Ordinal), "API key written in plain text");
     if (!OperatingSystem.IsWindows())
         Assert(File.GetUnixFileMode(Path.Combine(dir, "settings.json")) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "settings.json must be 0600");
 
@@ -454,7 +556,7 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
     keyring.Available = true;
     var unlocked = NewService();
     settings = unlocked.LoadSettingsAsync().GetAwaiter().GetResult();
-    Assert(settings.SteamApiKey == "ABC123", "Saving while locked erased the key");
+    Assert(settings is { SteamApiKey: "ABC123", OpenRouterApiKey: "ROUTER456", OpenAiApiKey: "OPENAI789", Language: "ja", AutoUpdate: false } && unlocked.ReadLanguage() == "ja", "Saving while locked erased the key");
 
     settings.SteamApiKey = string.Empty;
     unlocked.SaveSettingsAsync(settings).GetAwaiter().GetResult();
@@ -498,6 +600,90 @@ RunTest("LocalSteamLibraryService finds games in Linux Steam folders", () => InT
     Assert(new LinuxSteamLocator(Path.Combine(home, "none"), Path.Combine(home, "none")).FindSteamRoots().Count == 0, "Missing Steam must not fail");
 }));
 
+RunTest("LocalSteamLibraryService finds the Steam accounts of this computer", () => InTempDirectory(home =>
+{
+    static string User(string id, string name, long time) => $"\t\"{id}\"\n\t{{\n\t\t\"AccountName\"\t\t\"login_secreto\"\n\t\t\"PersonaName\"\t\t\"{name}\"\n\t\t\"Timestamp\"\t\t\"{time}\"\n\t}}\n";
+    void Write(string root, string users)
+    {
+        Directory.CreateDirectory(Path.Combine(root, "steamapps"));
+        Directory.CreateDirectory(Path.Combine(root, "config"));
+        File.WriteAllText(Path.Combine(root, "config", "loginusers.vdf"), $"\"users\"\n{{\n{users}}}\n");
+    }
+
+    var native = Path.Combine(home, ".local", "share", "Steam");
+    var flatpak = Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam");
+    var locator = new LinuxSteamLocator(home, Path.Combine(home, ".local", "share"));
+    Assert(LocalSteamLibraryService.GetAccounts(locator).Count == 0, "Missing Steam must not fail");
+
+    Write(native, User("76561198000000001", "Ana", 100) + User("76561198000000002", """Lu}is \"El {Rey\" \\o/""", 300));
+    Write(flatpak, User("76561198000000001", "Ana", 200) + User("76561198000000003", "", 50));
+    var accounts = LocalSteamLibraryService.GetAccounts(locator);
+    Assert(accounts.Select(a => a.SteamId64[^1]).SequenceEqual("213"), "Accounts must appear once, the most recent first");
+    Assert(accounts[0].Name == """Lu}is "El {Rey" \o/""", $"Name with quotes and braces failed: {accounts[0].Name}");
+    Assert(accounts[2].Name == "76561198000000003", "An account without a name shows its SteamID");
+    Assert(!accounts.Any(a => a.ToString().Contains("login_secreto")), "The login name must not be read");
+    Assert(LocalSteamLibraryService.ParseLoginUsersVdf("\"users\" { \"76561198000000001\" { \"PersonaName\"").Count == 0, "A cut file must not fail");
+}));
+
+RunTest("LocalSteamLibraryService reads played games from localconfig.vdf", () =>
+{
+    var playtimes = LocalSteamLibraryService.ParsePlaytimes("""
+    "UserLocalConfigStore"
+    {
+      "friends" { "1" { "name" "a } \" { b" "Playtime" "9" } }
+      "Software" { "Valve" { "Steam" {
+        "apps"
+        {
+          "620" { "LastPlayed" "1" "cloud" { "used_files" "3" } "Playtime" "966" }
+          "70" { "Playtime" "0" }
+          "400" { "LastPlayed" "1" }
+          "99999999999" { "Playtime" "5" }
+        }
+      } } }
+      "apps" { "10" { "Playtime" "7" } }
+    }
+    """);
+    Assert(playtimes.Count == 2 && playtimes[620] == 966 && playtimes[70] == 0, "Unexpected playtimes");
+    Assert(LocalSteamLibraryService.ParsePlaytimes("} } \"apps\" { \"620").Count == 0, "A damaged file must not fail");
+});
+
+RunTest("SteamStatsFileParser reads achievements and rejects damaged files", () =>
+{
+    var items = SteamStatsFileParser.ParseAchievements(SteamFiles.Schema(), SteamFiles.UserStats(), 620);
+    Assert(items.Count == 3 && items.Count(i => i.IsUnlocked) == 1, "Unexpected achievements");
+    var (first, secret, last) = (items[0], items[1], items[2]);
+    Assert(first is { ApiName: "ACH_0", DisplayName: "Primero", DisplayNameEnglish: "First", Description: "Haz algo", IsUnlocked: false, IsHidden: false }, "Languages failed");
+    Assert(first.IconUrl.EndsWith("/apps/620/a.jpg"), "Icon failed");
+    Assert(secret is { IsHidden: true, IsUnlocked: false, Description: "" }, "A locked secret must not show its text");
+    Assert(last is { DisplayName: "Plain", IsUnlocked: true } && last.UnlockTime!.Value.ToUnixTimeSeconds() == 1700000000, "The last bit or the unlock time failed");
+
+    foreach (var broken in new[] { SteamFiles.Schema()[..40], Array.Empty<byte>(), new byte[] { 5, 0 }, new byte[4000] })
+    {
+        try { SteamStatsFileParser.ParseAchievements(broken, SteamFiles.UserStats(), 620); }
+        catch (InvalidDataException) { continue; }
+        throw new Exception("A damaged file must throw InvalidDataException");
+    }
+});
+
+RunTest("SteamArtwork finds the pictures of newer games with one request", () =>
+{
+    var handler = new RecordingHandler { Status = 500 };
+    var artwork = new SteamArtwork(new HttpClient(handler));
+    string? Find(string url) => artwork.FindAsync(url).GetAwaiter().GetResult();
+    var game = new SteamGame { AppId = 3527290 };
+
+    Assert(Find(game.HeaderImageUrl) is null, "A failed request has no picture");
+    handler.Status = 200;
+    handler.Body = """{ "response": { "store_items": [ { "appid": 3527290, "assets": { "asset_url_format": "steam/apps/3527290/${FILENAME}?t=1", "header": "aa/header_alt.jpg", "library_capsule": "bb/library_capsule.jpg" } } ] } }""";
+    Assert(Find(game.HeaderImageUrl) == "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/aa/header_alt.jpg?t=1", "The header must be asked again after a failure");
+    handler.Url = null;
+    Assert(Find(game.CoverImageUrl)?.EndsWith("/bb/library_capsule.jpg?t=1") == true && Find(game.LogoImageUrl) is null && Find(game.HeroImageUrl) is null, "The other pictures failed");
+    Assert(Find("https://example.com/steam/apps/1/header.jpg") is null && handler.Url is null, "Only one request for each game, and none for other addresses");
+
+    foreach (var bad in new[] { "", "[]", "{}", """{ "response": { "store_items": [] } }""", """{ "response": { "store_items": [ { "success": 15 } ] } }""", """{ "response": { "store_items": [ { "assets": { "asset_url_format": 1 } } ] } }""" })
+        Assert(SteamApiParser.ParseStoreArtworkJson(bad).Count == 0, $"'{bad}' has no pictures");
+});
+
 RunTest("RemoteImage only loads http and https addresses", () =>
 {
     Assert(RemoteImage.IsSupportedUrl("https://example.com/a.png"), "https failed");
@@ -516,15 +702,52 @@ RunTest("MarkdownRenderer puts the whole guide in one selectable text", () =>
     Assert(lines.SequenceEqual(new[] { "Pasos", "Habla con Ana.", "1. Uno", "2. Dos", "•  Punto  F5" }), $"Unexpected text: {string.Join('|', lines)}");
 });
 
-RunTest("MainWindow fits its minimum sizes and names every control", () => InTempDirectory(dir =>
+RunTest("L follows the language of the system unless the user chose one", () =>
 {
+    foreach (var (chosen, system, expected) in new[] { ("", "es-MX", "es"), ("", "ja-JP", "ja"), ("", "en-GB", "en"), ("", "fr-FR", "en"), ("ja", "es-ES", "ja") })
+    {
+        L.Use(chosen, CultureInfo.GetCultureInfo(system));
+        Assert(L.Language == expected, $"'{chosen}' on {system} gave {L.Language}");
+    }
+    L.Use("en");
+    Assert(L.T("Faltantes ({0})", 3) == "Missing (3)", "Translation with arguments failed");
+    L.Use("es");
+    Assert(L.T("Faltantes ({0})", 3) == "Faltantes (3)", "Spanish must stay as written");
+});
+
+RunTest("Translations has every text of the app", () =>
+{
+    var root = Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "..", "src", "AchievementHelper");
+    var used = new HashSet<string>();
+    foreach (var file in Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories).Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")))
+    {
+        if (file.EndsWith(".cs"))
+            used.UnionWith(Regex.Matches(File.ReadAllText(file), """\bL\.T\("((?:[^"\\]|\\.)*)""").Select(m => Regex.Unescape(m.Groups[1].Value)));
+        else if (file.EndsWith(".axaml"))
+            used.UnionWith(Regex.Matches(File.ReadAllText(file), @"\{l:T '([^']*)'").Select(m => System.Net.WebUtility.HtmlDecode(m.Groups[1].Value)));
+    }
+    Assert(used.Count > 200, "The texts were not found in the source");
+    used.UnionWith([
+        "Más fáciles primero (% global alto)", "Más difíciles / raros primero (% global bajo)", "Alfabético (A - Z)", "Fecha de desbloqueo (recientes)",
+        "Todas", "Solo fijados", "Perdible", "Multijugador", "DLC", AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOpenAiCompatible, AiGuideSummarizer.ProviderOllama]);
+
+    Assert(!used.Except(Translations.All.Keys).Any(), "Not translated: " + string.Join(" | ", used.Except(Translations.All.Keys)));
+    Assert(!Translations.All.Keys.Except(used).Any(), "No longer used: " + string.Join(" | ", Translations.All.Keys.Except(used)));
+    static string Places(string text) => string.Join(",", Regex.Matches(text, @"\{(\d)").Select(m => m.Groups[1].Value).Order());
+    foreach (var (spanish, (english, japanese)) in Translations.All)
+        Assert(Places(spanish) == Places(english) && Places(spanish) == Places(japanese), $"Different arguments: {spanish}");
+});
+
+foreach (var language in new[] { L.Spanish, L.English, L.Japanese })
+RunTest($"MainWindow fits its minimum sizes and names every control ({language})", () => InTempDirectory(dir =>
+{
+    L.Use(language);
     var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
     var window = new MainWindow();
     window.Show();
     window.DataContext = viewModel;
     viewModel.IsSettingsExpanded = true;
     viewModel.IsFriendCompareExpanded = true;
-    viewModel.AiProvider = AiGuideSummarizer.ProviderGemini;
     viewModel.AvailableUpdate = new AppUpdateInfo("v99.10.10", "https://example.com");
     viewModel.SelectedGame = new SteamGame { AppId = 620, Name = "Portal 2", PlaytimeMinutes = 1810 };
     var achievement = new AchievementItem { ApiName = "ACH_1", DisplayName = "Logro de prueba", Guide = new AchievementGuide { SummaryText = "Texto" } };
@@ -532,8 +755,15 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
     viewModel.SelectedAchievement = achievement;
 
     foreach (var compact in new[] { false, true })
+    foreach (var (tab, provider) in new[]
+    {
+        ("account", AiGuideSummarizer.ProviderNone), ("ai", AiGuideSummarizer.ProviderGemini), ("ai", AiGuideSummarizer.ProviderOpenRouter), ("ai", AiGuideSummarizer.ProviderOpenAiCompatible),
+        ("ai", AiGuideSummarizer.ProviderOllama), ("app", AiGuideSummarizer.ProviderNone)
+    })
     {
         viewModel.IsCompactMode = compact;
+        viewModel.SettingsTab = tab;
+        viewModel.AiProvider = provider;
         window.Width = viewModel.WindowMinWidth;
         window.Height = window.MinHeight;
         Dispatcher.UIThread.RunJobs();
@@ -547,7 +777,7 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
             var name = ControlAutomationPeer.CreatePeerForElement(control).GetName();
             Assert(name?.Any(char.IsLetter) == true, $"{control.GetType().Name} has no accessible name");
 
-            foreach (var area in control.GetVisualAncestors().Where(v => v == window || (v as Border)?.Classes.Contains("panel") == true))
+            foreach (var area in control.GetVisualAncestors().Where(v => v == window || v is Border b && (b.Classes.Contains("panel") || b.Classes.Contains("dialog"))))
             {
                 var left = control.TranslatePoint(default, area)!.Value.X;
                 Assert(left >= 0 && left + control.Bounds.Width <= area.Bounds.Width + 0.5, $"'{name}' is cut off at {window.Width} px");
@@ -555,6 +785,315 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
         }
     }
     window.Close();
+    L.Use(L.Spanish);
+}));
+
+RunTest("SettingsView opens from the profile and closes with Escape", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    viewModel.IsSettingsExpanded = false;
+    Dispatcher.UIThread.RunJobs();
+    var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
+    var profile = window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("account"));
+    Assert(!view.IsVisible, "The settings must start closed");
+
+    profile.Focus();
+    profile.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(view.IsVisible && view.IsKeyboardFocusWithin, "The keyboard must go into the settings");
+
+    window.KeyPress(Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.Escape, null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!view.IsVisible && profile.IsFocused, "Escape must close the settings and give the focus back");
+    window.Close();
+}));
+
+RunTest("MainWindow connects with a detected account and keeps the API key", () => InTempDirectory(dir =>
+{
+    var config = Directory.CreateDirectory(Path.Combine(dir, "Steam", "config")).FullName;
+    Directory.CreateDirectory(Path.Combine(dir, "Steam", "steamapps"));
+    File.WriteAllText(Path.Combine(config, "loginusers.vdf"), "\"users\" { \"76561198000000001\" { \"PersonaName\" \"Ana\" } }");
+    var steam = new SteamService();
+    steam.Http.Timeout = TimeSpan.FromMilliseconds(1); // No real requests: only the profile and the key matter here.
+    var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settings, steam, new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    Dispatcher.UIThread.RunJobs();
+    viewModel.SteamApiKey = "KEY"; // After the window has loaded the saved settings.
+
+    var button = window.GetVisualDescendants().OfType<Button>().First(b => ControlAutomationPeer.CreatePeerForElement(b).GetName() == "Usar la cuenta Ana");
+    Assert(button.IsEffectivelyVisible, "The account is not offered");
+    button.Command!.Execute(button.CommandParameter);
+    for (int i = 0; i < 500 && viewModel.IsBusyGames; i++)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    var saved = settings.LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(viewModel.ResolvedSteamId64 == "76561198000000001" && saved.SteamProfileInput == "76561198000000001", "The account was not connected");
+    Assert(viewModel.ConnectedAccount?.Name == "Ana", "The header must show the name, also offline");
+    Assert(viewModel.SteamApiKey == "KEY" && saved.SteamApiKey == "KEY", "The API key must be kept");
+    window.Close();
+}));
+
+RunTest("MainViewModel uses the Steam files of this computer when Steam gives nothing", () => InTempDirectory(dir =>
+{
+    var root = Path.Combine(dir, "Steam");
+    void Write(string path, byte[] content)
+    {
+        var file = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, content);
+    }
+    byte[] Text(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+
+    Write("steamapps/appmanifest_620.acf", Text("\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" }"));
+    Write("steamapps/appmanifest_228980.acf", Text("\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" }"));
+    Write("userdata/39734273/config/localconfig.vdf", Text("\"Steam\" { \"apps\" { \"620\" { \"Playtime\" \"90\" } } }"));
+    Write("appcache/stats/UserGameStatsSchema_620.bin", SteamFiles.Schema());
+    Write("appcache/stats/UserGameStats_39734273_620.bin", SteamFiles.UserStats());
+
+    Write("appcache/stats/UserGameStats_39734273_400.bin", SteamFiles.UserStats());
+    var played = LocalSteamLibraryService.GetPlayedGames(new LinuxSteamLocator(dir, dir), "76561198000000001").Select(g => g.AppId);
+    Assert(played.Order().SequenceEqual(new[] { 400, 620, 228980 }), "Games with achievements but no playtime must be listed");
+
+    var steam = new SteamService();
+    steam.Http.Timeout = TimeSpan.FromMilliseconds(1); // Every request fails, as without a connection.
+    var desktop = new FakeDesktop();
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), steam, new LinuxSteamLocator(dir, dir), desktop);
+    void Wait(Func<bool> busy)
+    {
+        for (int i = 0; i < 500 && busy(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+    }
+
+    viewModel.SteamProfileInput = "76561198000000001";
+    viewModel.ConnectAndLoadGamesCommand.Execute(null);
+    Wait(() => viewModel.IsBusyGames);
+    Assert(viewModel.DisplayedGames.Count == 1 && viewModel.DisplayedGames[0] is { Name: "Portal 2", PlaytimeMinutes: 90, IsInstalled: true }, "The local library was not used");
+    Assert(!viewModel.HasError && !viewModel.IsSettingsExpanded, "Local data is not an error");
+
+    viewModel.SelectedGame = viewModel.DisplayedGames[0];
+    Wait(() => viewModel.IsBusyAchievements);
+    Assert(viewModel.TotalCount == 3 && viewModel.UnlockedCount == 1 && !viewModel.HasError, "The local achievements were not used");
+
+    // Another account has no files here, so it must not get this one's games.
+    viewModel.SteamProfileInput = "76561198000000002";
+    viewModel.ConnectAndLoadGamesCommand.Execute(null);
+    Wait(() => viewModel.IsBusyGames);
+    Assert(viewModel.HasError, "Without any data the user must see an error");
+}));
+
+RunTest("MainWindow offers the API key guide only when a key would help", () => InTempDirectory(dir =>
+{
+    var steam = new SteamService(new EmptySteam());
+    var desktop = new FakeDesktop();
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), steam, new LinuxSteamLocator(dir, dir), desktop);
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    Dispatcher.UIThread.RunJobs();
+    Button Guide() => window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Cómo obtener una API Key");
+    void Connect(string key)
+    {
+        viewModel.SteamApiKey = key;
+        viewModel.SteamProfileInput = "76561198000000001";
+        viewModel.ConnectAndLoadGamesCommand.Execute(null);
+        for (int i = 0; i < 500 && viewModel.IsBusyGames; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    Connect("");
+    Assert(viewModel.IsSettingsExpanded && Guide().IsEffectivelyVisible, "The guide is not offered");
+    Guide().Command!.Execute(Guide().CommandParameter);
+    Assert(desktop.Opened.SequenceEqual(new[] { "https://vasitos.github.io/AchievementHelper/#api-key" }), "The guide must open the website");
+    Connect("KEY");
+    Assert(!Guide().IsEffectivelyVisible, "With a key the guide is not needed");
+    window.Close();
+}));
+
+RunTest("AI is on for a new user, stays off when removed and is asked again after a failure", () => InTempDirectory(dir =>
+{
+    var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var fresh = settings.LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(fresh.AiProvider == AiGuideSummarizer.ProviderOpenAiCompatible && AiGuideSummarizer.BuildChatUrl(fresh.OpenAiEndpoint, "").Contains("pollinations") && fresh.OpenAiModel.Length > 0, "A new user has no AI");
+    settings.SaveSettingsAsync(new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone }).GetAwaiter().GetResult();
+    Assert(settings.LoadSettingsAsync().GetAwaiter().GetResult().AiProvider == AiGuideSummarizer.ProviderNone, "The AI came back after it was removed");
+
+    settings.SaveGuideToCacheAsync(620, new AchievementGuide
+    {
+        AchievementApiName = "A", Language = L.Language, SummaryText = "Pasos", HasExtractedContent = true, AiFailed = true, Sources = [new GuideSourceLink()]
+    }).GetAwaiter().GetResult();
+    var handler = new RecordingHandler { Status = 402 };
+    AchievementGuide Open(AppSettings ai) => new AchievementGuideService(new SteamService(new EmptySteam()), settings, new HttpClient(handler))
+        .GetGuideForAchievementAsync(new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, aiSettings: ai).GetAwaiter().GetResult();
+
+    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, AiNotice.Length: > 0 }, "A failure must keep the guide");
+    handler.Status = 200;
+    handler.Body = """{ "choices": [ { "message": { "content": "Resumen" } } ] }""";
+    Assert(Open(fresh) is { SummaryText: "Resumen", IsAiEnhanced: true, AiFailed: false, Sources.Count: 1 }, "The AI was not asked again");
+    handler.Url = null;
+    Assert(Open(fresh).SummaryText == "Resumen" && handler.Url is null, "A finished summary must come from the cache");
+}));
+
+RunTest("AiGuideSummarizer reads the models of every service", () =>
+{
+    string Models(string json) => string.Join(",", AiGuideSummarizer.ParseModels(json));
+    Assert(Models("""{ "data": [ { "id": "z/paid" }, { "id": "b/x:free" }, { "id": "openrouter/free" }, { "id": "a/paid" } ] }""") == "openrouter/free,b/x:free,a/paid,z/paid", "The free models must be first");
+    Assert(Models("""{ "models": [ { "name": "models/gemini-a", "supportedGenerationMethods": [ "generateContent" ] }, { "name": "models/embed", "supportedGenerationMethods": [ "embedContent" ] } ] }""") == "gemini-a", "Gemini failed");
+    Assert(Models("""{ "models": [ { "name": "llama3.2:latest" } ] }""") == "llama3.2:latest", "Ollama failed");
+    Assert(Models("""[ { "name": "openai-fast" } ]""") == "openai-fast", "A plain list failed");
+    foreach (var bad in new[] { "", "**Welcome**", "{}", "[1]", """{ "data": null }""", """[ { "x": 1 } ]""" })
+        Assert(Models(bad) == "", $"'{bad}' is not a list of models");
+    Assert(AiGuideSummarizer.BuildModelsUrl("https://ai.example.com/v1/chat/completions", "K") == "https://ai.example.com/v1/models", "The full address failed");
+    Assert(AiGuideSummarizer.BuildModelsUrl(AppSettings.DefaultOpenAiEndpoint + "/", "") == "https://text.pollinations.ai/models", "The list of Pollinations failed");
+});
+
+RunTest("SettingsView lists the models and keeps the one that the user writes", () => InTempDirectory(dir =>
+{
+    var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    port.Start();
+    var address = $"http://localhost:{((System.Net.IPEndPoint)port.LocalEndpoint).Port}";
+    port.Stop();
+    using var server = new System.Net.HttpListener();
+    server.Prefixes.Add(address + "/");
+    server.Start();
+    _ = Task.Run(() =>
+    {
+        while (true)
+        {
+            System.Net.HttpListenerContext context;
+            try { context = server.GetContext(); }
+            catch { return; } // The test has ended.
+            context.Response.StatusCode = context.Request.RawUrl == "/v1/models" ? 200 : 404;
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{ "data": [ { "id": "model-b" }, { "id": "model-a" } ] }"""), willBlock: false);
+        }
+    });
+
+    var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settings.SaveSettingsAsync(new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone, OpenAiEndpoint = "", OpenAiModel = "" }).GetAwaiter().GetResult();
+    var viewModel = new MainViewModel(settings, new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    void Wait(Func<bool> until)
+    {
+        for (int i = 0; i < 500 && !until(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+    _ = viewModel.InitializeAsync();
+    Wait(() => viewModel.OpenAiModel.Length > 0);
+    Assert(viewModel.OpenAiEndpoint == AppSettings.DefaultOpenAiEndpoint && viewModel.OpenAiModel == AppSettings.DefaultOpenAiModel, "An empty service must get the default one");
+    Assert(viewModel.AiProvider == AiGuideSummarizer.ProviderNone, "The AI must stay off");
+
+    viewModel.IsSettingsExpanded = true;
+    viewModel.SettingsTab = "ai";
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+    viewModel.OpenAiEndpoint = address + "/v1";
+    Dispatcher.UIThread.RunJobs();
+    ComboBox Box() => window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.IsEditable && c.IsEffectivelyVisible);
+    Box().Text = "my-model";
+    Assert(viewModel.OpenAiModel == "my-model", "A written model was lost");
+
+    Box().IsDropDownOpen = true;
+    Wait(() => viewModel.AiModels.Count > 0);
+    Assert(viewModel.AiModels.SequenceEqual(["model-a", "model-b"]) && viewModel.OpenAiModel == "my-model" && Box().Text == "my-model", $"Opening the list left '{viewModel.OpenAiModel}' and {viewModel.AiModels.Count} models: {viewModel.AiStatus}");
+    Box().SelectedIndex = 1;
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.OpenAiModel == "model-b", "The chosen model was not used");
+    Box().IsDropDownOpen = false;
+
+    var others = (viewModel.GeminiModel, viewModel.OpenRouterModel, viewModel.OllamaModel);
+    foreach (var provider in new[] { AiGuideSummarizer.ProviderGemini, AiGuideSummarizer.ProviderOpenRouter, AiGuideSummarizer.ProviderOllama, AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOpenAiCompatible })
+    {
+        viewModel.AiProvider = provider;
+        Dispatcher.UIThread.RunJobs();
+    }
+    Assert(viewModel.AiModels.Count == 0 && viewModel.OpenAiModel == "model-b" && Box().Text == "model-b", $"Changing the service left '{viewModel.OpenAiModel}'");
+    Assert(others == (viewModel.GeminiModel, viewModel.OpenRouterModel, viewModel.OllamaModel), "Changing the service changed another model");
+
+    viewModel.OpenAiEndpoint = address + "/other";
+    Box().IsDropDownOpen = true;
+    Wait(() => viewModel.AiStatus.Contains("404"));
+    Assert(viewModel.AiStatus.Contains("404") && viewModel.OpenAiModel == "model-b", $"A failed list gave '{viewModel.AiStatus}'");
+    window.Close();
+}));
+
+RunTest("MainViewModel tests the AI connection when it is saved", () => InTempDirectory(dir =>
+{
+    var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    port.Start();
+    var address = $"http://localhost:{((System.Net.IPEndPoint)port.LocalEndpoint).Port}";
+    port.Stop();
+    using var server = new System.Net.HttpListener();
+    server.Prefixes.Add(address + "/");
+    server.Start();
+    using var release = new ManualResetEventSlim();
+    _ = Task.Run(() =>
+    {
+        while (true)
+        {
+            System.Net.HttpListenerContext context;
+            try { context = server.GetContext(); }
+            catch { return; } // The test has ended.
+            var key = context.Request.Headers["Authorization"];
+            if (key == "Bearer SLOW")
+                release.Wait();
+            context.Response.StatusCode = key == "Bearer BAD" ? 401 : 200;
+            context.Response.Close(System.Text.Encoding.UTF8.GetBytes("""{ "choices": [ { "message": { "content": "OK" } } ] }"""), willBlock: false);
+        }
+    });
+
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(new EmptySteam()), new LinuxSteamLocator(dir, dir), new FakeDesktop())
+    {
+        AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible, OpenAiEndpoint = address + "/v1", OpenAiModel = "m"
+    };
+    void Wait(Func<bool> until)
+    {
+        for (int i = 0; i < 1000 && !until(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+    }
+    void Save(string key)
+    {
+        viewModel.OpenAiApiKey = key;
+        viewModel.SaveAiSettingsCommand.Execute(null);
+    }
+    void Finish() => Wait(() => viewModel.SaveAiSettingsCommand.CanExecute(null));
+
+    Save("GOOD");
+    Finish();
+    Assert(viewModel.IsAiConnected && viewModel.AiStatus.Contains("Conexión correcta"), $"A good key gave '{viewModel.AiStatus}'");
+    Save("BAD");
+    Assert(!viewModel.IsAiConnected, "A change must remove the last result");
+    Finish();
+    Assert(!viewModel.IsAiConnected && viewModel.AiStatus.Contains("rechazó"), $"A bad key gave '{viewModel.AiStatus}'");
+
+    Save("SLOW");
+    Wait(() => viewModel.AiStatus.Contains("Probando"));
+    viewModel.OpenAiApiKey = "OTHER";
+    release.Set();
+    Finish();
+    Assert(!viewModel.IsAiConnected && viewModel.AiStatus.Length == 0, "The result of an old key must not be shown for the new one");
 }));
 
 RunTest("MainWindow opens a game from the home shelf and goes back", () => InTempDirectory(dir =>
@@ -582,6 +1121,36 @@ RunTest("MainWindow opens a game from the home shelf and goes back", () => InTem
 
     viewModel.ShowHomeCommand.Execute(null);
     Assert(!viewModel.HasSelectedGame, "Biblioteca must go back to the shelf");
+    window.Close();
+}));
+
+RunTest("MainWindow hides the game list and gives it back its width", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    Dispatcher.UIThread.RunJobs();
+
+    var panel = window.FindControl<Border>("GamesPanel")!;
+    var column = window.FindControl<Grid>("Workspace")!.ColumnDefinitions[0];
+    var width = column.ActualWidth;
+    var toggle = window.GetVisualDescendants().OfType<Button>()
+        .First(b => ControlAutomationPeer.CreatePeerForElement(b).GetName() == "Mostrar u ocultar la lista de juegos");
+
+    toggle.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!panel.IsVisible && column.ActualWidth == 0, "The hidden list must leave no gap");
+
+    // Going through Mini mode must neither open the list nor lose its width.
+    viewModel.IsCompactMode = true;
+    viewModel.IsCompactMode = false;
+    Dispatcher.UIThread.RunJobs();
+    Assert(!panel.IsVisible, "Mini mode must not open the list");
+
+    toggle.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(panel.IsVisible && width > 0 && column.ActualWidth == width, "The list must come back with its width");
     window.Close();
 }));
 
@@ -641,11 +1210,71 @@ Console.WriteLine();
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
+static string SourcePath([CallerFilePath] string path = "") => path;
+
 static void InTempDirectory(Action<string> test)
 {
     var dir = Directory.CreateTempSubdirectory("achievement-helper-tests-").FullName;
     try { test(dir); }
     finally { Directory.Delete(dir, recursive: true); }
+}
+
+/// <summary>Small copies of the binary files that the Steam client writes in appcache/stats.</summary>
+static class SteamFiles
+{
+    private static byte[] Entry(byte type, string key, params byte[][] value) =>
+        [type, .. System.Text.Encoding.UTF8.GetBytes(key), 0, .. value.SelectMany(v => v)];
+    private static byte[] Node(string key, params byte[][] children) => Entry(0, key, [.. children, [8]]);
+    private static byte[] Text(string key, string value) => Entry(1, key, System.Text.Encoding.UTF8.GetBytes(value + "\0"));
+    private static byte[] Number(string key, int value) => Entry(2, key, BitConverter.GetBytes(value));
+
+    public static byte[] Schema() =>
+    [
+        .. Node("620",
+            Text("gamename", "Portal 2"),
+            Node("stats",
+                Node("1", Text("type", "INT"), Text("name", "kills")),
+                Node("2", Text("type", "ACHIEVEMENTS"), Node("bits",
+                    Node("0", Text("name", "ACH_0"), Node("display",
+                        Node("name", Text("english", "First"), Text("spanish", "Primero")),
+                        Node("desc", Text("english", "Do it"), Text("spanish", "Haz algo")),
+                        Number("hidden", 0), Text("icon", "a.jpg"), Text("icon_gray", "b.jpg"))),
+                    Node("1", Text("name", "ACH_1"), Node("display",
+                        Node("name", Text("english", "Secret")), Node("desc", Text("english", "Spoiler")), Text("hidden", "1"))),
+                    Node("31", Text("name", "ACH_31"), Node("display", Text("name", "Plain"), Text("desc", "Text"))))))),
+        8
+    ];
+
+    public static byte[] UserStats() =>
+        [.. Node("cache", Number("crc", 1), Node("2", Number("data", int.MinValue), Node("AchievementTimes", Number("31", 1700000000)))), 8];
+}
+
+/// <summary>Steam's answer without a key: a page instead of the library.</summary>
+sealed class EmptySteam : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage { Content = new StringContent("<!DOCTYPE html><html></html>") });
+}
+
+sealed class RecordingHandler : HttpMessageHandler
+{
+    public string Body { get; set; } = "{}";
+    public int Status { get; set; } = 200;
+    public string? Url { get; set; }
+    public string? Key { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Url = request.RequestUri!.AbsoluteUri;
+        Key = request.Headers.Authorization?.Parameter;
+        return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)Status) { Content = new StringContent(Body) });
+    }
+}
+
+sealed class FixedAnswer(byte[] content) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(content) });
 }
 
 sealed class FakeKeyring : IKeyring
@@ -667,6 +1296,7 @@ sealed class FakeDesktop : IDesktopInteraction
 {
     public List<string> Opened { get; } = new();
     public string? Copied { get; private set; }
+    public bool Closed { get; private set; }
     public bool Fail { get; set; }
 
     public void OpenUri(string uri)
@@ -675,6 +1305,8 @@ sealed class FakeDesktop : IDesktopInteraction
             throw new System.ComponentModel.Win32Exception("no browser");
         Opened.Add(uri);
     }
+
+    public void Close() => Closed = true;
 
     public Task CopyTextAsync(string text)
     {
