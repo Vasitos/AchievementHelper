@@ -1,33 +1,39 @@
 <div align="center">
 
-<img src="docs/web/assets/icon.png" width="96" alt="Icono de Achievement Helper">
+<img src="docs/web/assets/icon.png" width="96" alt="Achievement Helper icon">
 
 # Achievement Helper
 
-**Los logros de Steam que te faltan, con su guía al lado.**
+**The Steam achievements you're missing, with the guide right beside them.**
 
-[![Versión](https://img.shields.io/github/v/release/Vasitos/AchievementHelper?label=versi%C3%B3n&color=ffae1a)](https://github.com/Vasitos/AchievementHelper/releases/latest)
+[![Version](https://img.shields.io/github/v/release/Vasitos/AchievementHelper?label=version&color=ffae1a)](https://github.com/Vasitos/AchievementHelper/releases/latest)
 [![Release](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml/badge.svg)](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml)
-[![semantic-release](https://img.shields.io/badge/semantic--release-conventional-e10079)](https://semantic-release.gitbook.io)
+[![License: MIT](https://img.shields.io/badge/license-MIT-66c0f4)](LICENSE)
 
-[Sitio web](https://vasitos.github.io/AchievementHelper/) · [Descargas](https://github.com/Vasitos/AchievementHelper/releases/latest) · [Informar de un fallo](https://github.com/Vasitos/AchievementHelper/issues)
+**English** · [Español](README.es.md)
+
+[Website](https://vasitos.github.io/AchievementHelper/) · [Downloads](https://github.com/Vasitos/AchievementHelper/releases/latest) · [Report a bug](https://github.com/Vasitos/AchievementHelper/issues/new/choose)
 
 </div>
 
-Achievement Helper es una app gratuita para Windows y Linux. Lee tu perfil de Steam, separa los logros pendientes de los conseguidos y busca cómo obtener cada uno, siempre con enlaces a las fuentes.
+Achievement Helper is a free app for Windows and Linux. It reads your Steam profile, separates the achievements you still need from the ones you have, and finds out how to get each one, always with links to the sources.
 
-## Descarga
+<div align="center">
+<img src="docs/media/demo-en.webp" width="960" alt="The app opens Hollow Knight, lists the 14 missing achievements and shows the guide for one of them with its sources">
+</div>
 
-| Archivo | Para quién |
+## Download
+
+| File | Who it is for |
 | --- | --- |
-| [Instalador](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe) | Uso habitual. Crea el acceso en el menú Inicio y no pide permisos de administrador. |
-| [Portable](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe) | Un solo `.exe` que se ejecuta sin instalar. |
-| [Linux](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Linux-x64.tar.gz) | Un `.tar.gz` con un solo ejecutable. |
+| [Windows installer](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe) | Everyday use. Adds a Start menu shortcut and does not ask for administrator rights. |
+| [Windows portable](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe) | A single `.exe` that runs without installing. |
+| [Linux](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Linux-x64.tar.gz) | A `.tar.gz` with a single executable. |
 
-No hace falta instalar .NET.
+You don't need to install .NET.
 
-- **Windows:** 10 u 11 de 64 bits. Los datos se guardan en `%LOCALAPPDATA%\AchievementHelper`.
-- **Linux:** x64 con glibc y escritorio X11 o Wayland (con XWayland). Necesita `libx11`, `libice`, `libsm`, `fontconfig` e ICU, que casi todos los escritorios ya incluyen. Los datos se guardan en `~/.local/share/AchievementHelper`.
+- **Windows:** 10 or 11, 64-bit. Data is stored in `%LOCALAPPDATA%\AchievementHelper`.
+- **Linux:** x64 with glibc and an X11 or Wayland desktop (through XWayland). It needs `libx11`, `libice`, `libsm`, `fontconfig` and ICU, which almost every desktop already has. Data is stored in `~/.local/share/AchievementHelper`.
 
 ```bash
 tar xzf AchievementHelper-Linux-x64.tar.gz
@@ -35,61 +41,58 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 ```
 
 > [!NOTE]
-> Los ejecutables no están firmados, así que SmartScreen de Windows puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga.
+> The executables are not signed, so Windows SmartScreen may show a warning. Every release includes `SHA256SUMS.txt` to check your download.
 
-## Funciones
+## Features
 
-- **Sin API key obligatoria.** Si juegas en este PC, la app lee tus juegos y logros de los archivos de Steam, aunque tu perfil sea privado. La Steam Web API key es opcional y sirve para ver la biblioteca completa: [cómo obtenerla](https://vasitos.github.io/AchievementHelper/#api-key).
-- **Logros separados.** Pestañas de faltantes, desbloqueados y todos, con progreso, rareza global, filtros y orden.
-- **Guías con fuentes.** Busca en las guías de Steam Community, en el idioma de la app y en inglés, y en webs públicas.
-- **Modo Mini.** Ventana compacta, siempre encima y con actualización cada 60 segundos.
-- **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
-- **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
-- **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
-- **Resumen con IA opcional.** Viene con Pollinations, gratis y sin clave, que da una respuesta cada 45 segundos por red. Puedes desactivarlo o usar OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. El modelo se elige de la lista del servicio o se escribe. Al guardar, la app comprueba que la conexión funciona.
-- **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en los ajustes.
-- **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en los ajustes.
+- **No API key required.** If you play on this PC, the app reads your games and achievements from Steam's own files, even with a private profile. The Steam Web API key is optional and shows your full library: [how to get one](https://vasitos.github.io/AchievementHelper/#api-key).
+- **Sorted achievements.** Tabs for missing, unlocked and all, with progress, global rarity, filters and sorting.
+- **Guides with sources.** Searches Steam Community guides, in the app's language and in English, and public websites.
+- **Mini mode.** A compact window that can stay on top and refresh every 60 seconds.
+- **Organization.** Pin achievements and tag them as missable, multiplayer or DLC.
+- **Friend comparison.** See which achievements each of you has and which ones you both need.
+- **Markdown export** of your missing achievements, with their guides and sources.
+- **Optional AI summary.** Comes with Pollinations, free and without a key, which gives one answer every 45 seconds per network. You can turn it off or use OpenRouter (it has free models), any OpenAI-compatible service, Google Gemini or a local Ollama. AI can be wrong: check the steps in the sources.
+- **English, Spanish and Japanese.** The app follows your system language, and you can change it in the settings.
+- **Automatic updates.** Downloads the new version, checks its SHA-256 and installs it when you close the app. You can turn this off in the settings.
 
-## Primeros pasos
+<div align="center">
+<img src="docs/media/mini-en.webp" width="720" alt="Mini mode, a small window with the guide, over a Hollow Knight picture">
+</div>
 
-1. Abre la app y pulsa **Usar** junto a tu cuenta, si Steam está instalado en ese PC. Si no, pega la URL de tu perfil. Los ajustes se abren al pulsar tu perfil, arriba a la derecha.
-2. Si tus juegos no cargan, añade una API key. La web explica [cómo obtenerla paso a paso](https://vasitos.github.io/AchievementHelper/#api-key).
-3. Elige un juego y selecciona un logro para ver su guía.
+## Getting started
 
-## Privacidad
+1. Open the app and press **Use** next to your account, if Steam is installed on that PC. Otherwise, paste your profile URL. To open the settings, click your profile at the top right.
+2. If your games don't load, add an API key. The website shows [how to get one step by step](https://vasitos.github.io/AchievementHelper/#api-key).
+3. Pick a game and select an achievement to see its guide.
 
-Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Para resumir las guías envía el nombre del juego, el logro y los textos de la guía al servicio de IA elegido en los ajustes, que al principio es Pollinations. No envía tu cuenta ni tu perfil. Con «Ninguno» no envía nada a ninguna IA.
+## Privacy
 
-## Desarrollo
+To offer you your account, the app reads only the SteamID, the display name and the last sign-in date from Steam's local files. If Steam doesn't return your data online, it also reads your games, play time and achievements there. The name and picture in the header are the public ones from your profile.
 
-Necesitas Windows o Linux y el SDK de .NET 11.
+API keys are stored encrypted on your PC. Windows uses DPAPI. Linux uses the desktop keyring (GNOME Keyring or KWallet); without one, the encryption key is kept in a file only your user can read, which protects less.
+
+The app contacts Steam, DuckDuckGo and GitHub (to find and download new versions). To summarize guides, it sends the game name, the achievement and the guide texts to the AI service chosen in the settings, which is Pollinations at first. It does not send your account or profile. With "None", it sends nothing to any AI.
+
+## Development
+
+You need Windows or Linux and the .NET 11 SDK.
 
 ```bash
-dotnet run --project src/AchievementHelper            # abrir la app
-dotnet run --project tests/AchievementHelper.Tests    # pruebas
-./scripts/check-linux.sh                              # Linux: publicar y abrir la app (requiere Xvfb)
-./scripts/package.ps1 -Version 0.0.0                  # Windows: todas las descargas (requiere Inno Setup 6)
-node scripts/check-web.mjs                            # comprobar la web
+dotnet run --project src/AchievementHelper            # open the app
+dotnet run --project tests/AchievementHelper.Tests    # tests
+./scripts/check-linux.sh                              # Linux: publish and open the app (needs Xvfb)
+./scripts/package.ps1 -Version 0.0.0                  # Windows: every download (needs Inno Setup 6)
+node scripts/check-web.mjs                            # check the website
 ```
 
-La web está en `docs/web` y no necesita compilación. La guía completa para colaborar está en [AGENTS.md](AGENTS.md).
+The website is in `docs/web` and needs no build. The full guide for contributors, with the commit format that decides each version, is in [AGENTS.md](AGENTS.md).
 
-### Versiones
-
-[semantic-release](https://semantic-release.gitbook.io) calcula la versión, crea el tag y publica la release al llegar a `main`. Los commits siguen [Conventional Commits](https://www.conventionalcommits.org/es/):
-
-| Commit | Versión |
-| --- | --- |
-| `fix:` o `perf:` | Parche (`1.3.2` → `1.3.3`) |
-| `feat:` | Menor (`1.3.2` → `1.4.0`) |
-| `feat!:` o pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
-| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No publica |
-
-## Contribuidores
+## Contributors
 
 - [Miguel Zapata (@MiZapataa)](https://github.com/MiZapataa)
 - [Daves2126](https://github.com/Daves2126)
 
 ---
 
-Proyecto independiente, sin relación con Valve. Steam es una marca de Valve Corporation.
+Released under the [MIT License](LICENSE). Independent project, not affiliated with Valve. Steam is a trademark of Valve Corporation. The demos use a sample account; game names and artwork belong to their owners and are not covered by the license.

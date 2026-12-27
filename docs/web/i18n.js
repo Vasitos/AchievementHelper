@@ -190,6 +190,11 @@ export function setLang(value) {
 
 export function translatePage() {
   document.documentElement.lang = lang;
+  // The head is in English for search engines and link previews, which do not run this script.
+  for (const el of document.head.querySelectorAll('[data-es]')) {
+    if (el.tagName === 'TITLE') el.textContent = el.dataset.es;
+    else el.setAttribute('content', el.dataset.es);
+  }
   if (lang === 'es') return;
   const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {

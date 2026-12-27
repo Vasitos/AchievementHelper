@@ -33,6 +33,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
 - `scripts/package.ps1`, `packaging/windows/installer.iss`: portable `.exe`, Inno Setup installer and Linux `.tar.gz` (packed by `pack-linux.ps1`).
 - `scripts/check-linux.sh`: publishes the Linux app and starts it under Xvfb.
 - `docs/web/`: static website, no build step.
+- `README.md` (English) and `README.es.md`: keep both in step. Their demos are in `docs/media/`, outside the website, because they show artwork of real games.
 
 ## Rules
 
