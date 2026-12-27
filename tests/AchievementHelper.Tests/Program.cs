@@ -557,6 +557,34 @@ RunTest("MainWindow fits its minimum sizes and names every control", () => InTem
     window.Close();
 }));
 
+RunTest("MainWindow opens a game from the home shelf and goes back", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    for (int i = 0; i < 30; i++)
+        viewModel.DisplayedGames.Add(new SteamGame { AppId = -1 - i, Name = $"Juego {i}" });
+    window.DataContext = viewModel;
+    viewModel.ToggleCompactModeCommand.Execute(null); // The shelf is the only way to pick a game in Mini mode.
+    window.Width = viewModel.WindowMinWidth;
+    window.UpdateLayout();
+    Dispatcher.UIThread.RunJobs();
+
+    Button? Cover(int i) => window.GetVisualDescendants().OfType<Button>()
+        .FirstOrDefault(b => b.IsEffectivelyVisible && b.CommandParameter == viewModel.DisplayedGames[i]);
+    Assert(viewModel.ShelfGames.Count() == 24, "The shelf must stay limited");
+    Assert(Cover(1) is not null && ControlAutomationPeer.CreatePeerForElement(Cover(1)!).GetName() == "Juego 1", "The cover is missing or has no name");
+
+    var chosen = viewModel.DisplayedGames[1];
+    Cover(1)!.Command!.Execute(chosen);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.SelectedGame == chosen && Cover(1) is null, "The cover must open its game");
+
+    viewModel.ShowHomeCommand.Execute(null);
+    Assert(!viewModel.HasSelectedGame, "Biblioteca must go back to the shelf");
+    window.Close();
+}));
+
 RunTest("MainWindow hides the game list and gives it back its width", () => InTempDirectory(dir =>
 {
     var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
@@ -584,34 +612,6 @@ RunTest("MainWindow hides the game list and gives it back its width", () => InTe
     toggle.Command!.Execute(null);
     Dispatcher.UIThread.RunJobs();
     Assert(panel.IsVisible && width > 0 && column.ActualWidth == width, "The list must come back with its width");
-    window.Close();
-}));
-
-RunTest("MainWindow opens a game from the home shelf and goes back", () => InTempDirectory(dir =>
-{
-    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
-    var window = new MainWindow();
-    window.Show();
-    for (int i = 0; i < 30; i++)
-        viewModel.DisplayedGames.Add(new SteamGame { AppId = -1 - i, Name = $"Juego {i}" });
-    window.DataContext = viewModel;
-    viewModel.ToggleCompactModeCommand.Execute(null); // The shelf is the only way to pick a game in Mini mode.
-    window.Width = viewModel.WindowMinWidth;
-    window.UpdateLayout();
-    Dispatcher.UIThread.RunJobs();
-
-    Button? Cover(int i) => window.GetVisualDescendants().OfType<Button>()
-        .FirstOrDefault(b => b.IsEffectivelyVisible && b.CommandParameter == viewModel.DisplayedGames[i]);
-    Assert(viewModel.ShelfGames.Count() == 24, "The shelf must stay limited");
-    Assert(Cover(1) is not null && ControlAutomationPeer.CreatePeerForElement(Cover(1)!).GetName() == "Juego 1", "The cover is missing or has no name");
-
-    var chosen = viewModel.DisplayedGames[1];
-    Cover(1)!.Command!.Execute(chosen);
-    Dispatcher.UIThread.RunJobs();
-    Assert(viewModel.SelectedGame == chosen && Cover(1) is null, "The cover must open its game");
-
-    viewModel.ShowHomeCommand.Execute(null);
-    Assert(!viewModel.HasSelectedGame, "Biblioteca must go back to the shelf");
     window.Close();
 }));
 
