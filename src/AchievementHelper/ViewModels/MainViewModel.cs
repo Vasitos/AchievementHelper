@@ -141,6 +141,12 @@ public sealed class MainViewModel : ObservableObject
         SaveAiSettingsCommand = new AsyncRelayCommand(SaveAiSettingsAsync);
         SearchStoreGamesCommand = new AsyncRelayCommand(SearchStoreGamesAsync);
         ShowLibraryGamesCommand = new RelayCommand(_ => ShowLibraryGames());
+        ShowHomeCommand = new RelayCommand(_ =>
+        {
+            ShowLibraryGames();
+            SelectedGame = null;
+        });
+        SelectGameCommand = new RelayCommand(param => SelectedGame = param as SteamGame);
         LaunchGameCommand = new RelayCommand(_ => LaunchSelectedGame(), _ => SelectedGame is not null);
         SelectTabCommand = new RelayCommand(param =>
         {
@@ -163,6 +169,8 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public ObservableCollection<SteamGame> DisplayedGames { get; } = new();
+    /// <summary>Games on the home shelf. Limited because its covers are not virtualized.</summary>
+    public IEnumerable<SteamGame> ShelfGames => DisplayedGames.Take(24).ToList();
     public ObservableCollection<AchievementItem> DisplayedAchievements { get; } = new();
     public IReadOnlyList<string> SortOptions { get; }
     public IReadOnlyList<string> TagFilterOptions { get; }
@@ -183,6 +191,8 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand SaveAiSettingsCommand { get; }
     public AsyncRelayCommand SearchStoreGamesCommand { get; }
     public RelayCommand ShowLibraryGamesCommand { get; }
+    public RelayCommand ShowHomeCommand { get; }
+    public RelayCommand SelectGameCommand { get; }
     public RelayCommand LaunchGameCommand { get; }
     public RelayCommand SelectTabCommand { get; }
     public AsyncRelayCommand RefreshSelectedGuideCommand { get; }
@@ -680,6 +690,7 @@ public sealed class MainViewModel : ObservableObject
             DisplayedGames.Clear();
             foreach (var g in hits)
                 DisplayedGames.Add(g);
+            OnPropertyChanged(nameof(ShelfGames));
 
             StatusMessage = hits.Count > 0
                 ? $"Se encontraron {hits.Count} juegos en Steam para '{GameSearchQuery}'."
@@ -719,6 +730,7 @@ public sealed class MainViewModel : ObservableObject
 
         foreach (var g in filtered.OrderByDescending(g => g.IsInstalled).ThenByDescending(g => g.PlaytimeMinutes))
             DisplayedGames.Add(g);
+        OnPropertyChanged(nameof(ShelfGames));
     }
 
     private void MarkInstalledGames(List<SteamGame> games)
@@ -1118,6 +1130,7 @@ public sealed class MainViewModel : ObservableObject
         _userLibraryGames.Clear();
         _allAchievements.Clear();
         DisplayedGames.Clear();
+        OnPropertyChanged(nameof(ShelfGames));
         DisplayedAchievements.Clear();
         SelectedGame = null;
         SelectedAchievement = null;
@@ -1207,7 +1220,7 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         await _desktop.CopyTextAsync(text);
-        ShowToast("✓ Enlace copiado al portapapeles");
+        ShowToast("Enlace copiado al portapapeles");
         StatusMessage = "Enlace copiado al portapapeles.";
     }
 }

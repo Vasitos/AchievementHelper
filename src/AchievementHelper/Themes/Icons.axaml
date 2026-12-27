@@ -2,6 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- 24x24 line icons, drawn like the ones on the website (docs/web/index.html) -->
     <StreamGeometry x:Key="IconBook">M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14</StreamGeometry>
+    <StreamGeometry x:Key="IconCheck">M5 12.500l4.500 4.500L19 7.500</StreamGeometry>
     <StreamGeometry x:Key="IconClock">M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2</StreamGeometry>
     <StreamGeometry x:Key="IconClose">M6 6l12 12M18 6L6 18</StreamGeometry>
     <StreamGeometry x:Key="IconExternal">M14 4h6v6M20 4l-9 9M18 14v6H4V6h6</StreamGeometry>
