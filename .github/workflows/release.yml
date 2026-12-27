@@ -164,24 +164,46 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path "artifacts" | Out-Null
 
-          # 1. Self-contained single-file .exe (official standalone distribution)
+          # 1. Self-contained single-file .exe (IncludeAllContentForSelfExtract fixes WPF DirectWriteForwarder.dll)
           dotnet publish src/AchievementHelper/AchievementHelper.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:IncludeAllContentForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:Version=$ver `
+            -p:AssemblyVersion="$ver.0" `
+            -p:FileVersion="$ver.0" `
+            -o publish/singlefile
+          if ($LASTEXITCODE -ne 0) { throw "Single-file publish failed" }
+
+          $standaloneExe = "artifacts/AchievementHelper-$tag-win-x64.exe"
+          Copy-Item "publish/singlefile/AchievementHelper.exe" $standaloneExe -Force
+
+          # Smoke-test single-file .exe before creating tag/release
+          $p = Start-Process -FilePath $standaloneExe -PassThru
+          Start-Sleep -Seconds 4
+          if ($p.HasExited) {
+            throw "Published single-file .exe exited prematurely with code $($p.ExitCode)"
+          }
+          Stop-Process -Id $p.Id -Force
+
+          # 2. Self-contained folder (all DLL dependencies side-by-side, fastest startup)
+          dotnet publish src/AchievementHelper/AchievementHelper.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
             -p:Version=$ver `
             -p:AssemblyVersion="$ver.0" `
             -p:FileVersion="$ver.0" `
             -o publish/standalone
           if ($LASTEXITCODE -ne 0) { throw "Standalone publish failed" }
 
-          $standaloneExe = "artifacts/AchievementHelper-$tag-win-x64.exe"
-          Copy-Item "publish/standalone/AchievementHelper.exe" $standaloneExe -Force
           Compress-Archive -Path "publish/standalone/*" -DestinationPath "artifacts/AchievementHelper-$tag-win-x64-standalone.zip" -Force
 
-          # 2. Framework-dependent lightweight build
+          # 3. Framework-dependent lightweight build
           dotnet publish src/AchievementHelper/AchievementHelper.csproj `
             -c Release `
             -r win-x64 `
