@@ -8,7 +8,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "pwsh -NoProfile -File scripts/package.ps1 -Version ${nextRelease.version}"
+        "prepareCmd": "pwsh -NoProfile -File scripts/package.ps1 -Version ${nextRelease.version}",
+        "successCmd": "gh workflow run winget.yml -f version=${nextRelease.version}"
       }
     ],
     [

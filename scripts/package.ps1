@@ -19,6 +19,7 @@ function Publish-App([string]$Rid, [string]$Output) {
     -p:EnableCompressionInSingleFile=true `
     -p:DebugType=none `
     -p:Version=$Version `
+    -p:IncludeSourceRevisionInInformationalVersion=false `
     -o $Output
   if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed for $Rid ($LASTEXITCODE)" }
 }

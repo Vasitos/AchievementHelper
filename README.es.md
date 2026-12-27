@@ -41,7 +41,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 ```
 
 > [!NOTE]
-> Los ejecutables no están firmados, así que SmartScreen de Windows puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga.
+> Los ejecutables aún no están firmados, así que SmartScreen de Windows puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga. Consulta la [política de firma del código](#política-de-firma-del-código).
 
 ## Funciones
 
@@ -52,7 +52,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
 - **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
 - **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
-- **Resumen con IA opcional.** Viene con Pollinations, gratis y sin clave, que da una respuesta cada 45 segundos por red. Puedes desactivarlo o usar OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. El modelo se elige de la lista del servicio o se escribe. Al guardar, la app comprueba que la conexión funciona. La IA puede equivocarse: comprueba los pasos en las fuentes.
+- **Resumen con IA opcional.** Viene con Pollinations, gratis y sin clave, que da una respuesta cada 45 segundos por red. Puedes desactivarlo o usar OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local. El modelo se elige de la lista del servicio o se escribe. Al guardar, la app comprueba que la conexión funciona. Resume solo lo que dicen las fuentes y, sin ellas, no hace resumen. La IA puede equivocarse: comprueba los pasos en las fuentes.
 - **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en los ajustes.
 - **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en los ajustes.
 
@@ -69,6 +69,19 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 ## Privacidad
 
 Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Para resumir las guías envía el nombre del juego, el logro y los textos de la guía al servicio de IA elegido en los ajustes, que al principio es Pollinations. No envía tu cuenta ni tu perfil. Con «Ninguno» no envía nada a ninguna IA.
+
+Políticas de privacidad de estos servicios: [Steam](https://store.steampowered.com/privacy_agreement/), [DuckDuckGo](https://duckduckgo.com/privacy), [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) y [Pollinations](https://pollinations.ai/privacy). Si eliges otro servicio de IA, se aplica la suya.
+
+## Política de firma del código
+
+Estamos solicitando la firma gratuita de SignPath Foundation. **Hasta que acepten el proyecto, las descargas no están firmadas.** Las versiones firmadas usarán:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+
+- **Autores y revisores:** los [colaboradores con permiso de escritura](https://github.com/Vasitos/AchievementHelper/graphs/contributors). Cada cambio llega a `main` en un pull request revisado.
+- **Aprobador:** [Daves2126](https://github.com/Daves2126), que aprueba a mano cada solicitud de firma.
+- **Origen:** solo se firman archivos compilados desde este repositorio con GitHub Actions.
+- **Privacidad:** consulta [Privacidad](#privacidad).
 
 ## Desarrollo
 

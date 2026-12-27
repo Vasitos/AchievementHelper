@@ -41,7 +41,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 ```
 
 > [!NOTE]
-> The executables are not signed, so Windows SmartScreen may show a warning. Every release includes `SHA256SUMS.txt` to check your download.
+> The executables are not signed yet, so Windows SmartScreen may show a warning. Every release includes `SHA256SUMS.txt` to check your download. See the [code signing policy](#code-signing-policy).
 
 ## Features
 
@@ -52,7 +52,7 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Organization.** Pin achievements and tag them as missable, multiplayer or DLC.
 - **Friend comparison.** See which achievements each of you has and which ones you both need.
 - **Markdown export** of your missing achievements, with their guides and sources.
-- **Optional AI summary.** Comes with Pollinations, free and without a key, which gives one answer every 45 seconds per network. You can turn it off or use OpenRouter (it has free models), any OpenAI-compatible service, Google Gemini or a local Ollama. AI can be wrong: check the steps in the sources.
+- **Optional AI summary.** Comes with Pollinations, free and without a key, which gives one answer every 45 seconds per network. You can turn it off or use OpenRouter (it has free models), any OpenAI-compatible service, Google Gemini or a local Ollama. It summarizes only what the sources say, and makes no summary without them. AI can be wrong: check the steps in the sources.
 - **English, Spanish and Japanese.** The app follows your system language, and you can change it in the settings.
 - **Automatic updates.** Downloads the new version, checks its SHA-256 and installs it when you close the app. You can turn this off in the settings.
 
@@ -73,6 +73,19 @@ To offer you your account, the app reads only the SteamID, the display name and 
 API keys are stored encrypted on your PC. Windows uses DPAPI. Linux uses the desktop keyring (GNOME Keyring or KWallet); without one, the encryption key is kept in a file only your user can read, which protects less.
 
 The app contacts Steam, DuckDuckGo and GitHub (to find and download new versions). To summarize guides, it sends the game name, the achievement and the guide texts to the AI service chosen in the settings, which is Pollinations at first. It does not send your account or profile. With "None", it sends nothing to any AI.
+
+Privacy policies of these services: [Steam](https://store.steampowered.com/privacy_agreement/), [DuckDuckGo](https://duckduckgo.com/privacy), [GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) and [Pollinations](https://pollinations.ai/privacy). If you choose another AI service, its own policy applies.
+
+## Code signing policy
+
+We are applying for free code signing from the SignPath Foundation. **Until the project is accepted, the downloads are not signed.** Signed releases will use:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+
+- **Committers and reviewers:** the [contributors with write access](https://github.com/Vasitos/AchievementHelper/graphs/contributors). Every change reaches `main` through a reviewed pull request.
+- **Approver:** [Daves2126](https://github.com/Daves2126), who approves each signing request by hand.
+- **Origin:** only files built from this repository by GitHub Actions are signed.
+- **Privacy:** see [Privacy](#privacy).
 
 ## Development
 

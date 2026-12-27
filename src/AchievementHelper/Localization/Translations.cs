@@ -76,6 +76,7 @@ public static class Translations
         ["Falta la API key de la IA. Añádela en los ajustes."] = ("The AI needs an API key. Add it in the settings.", "AIのAPIキーがありません。設定で追加してください。"),
         ["La dirección de la IA no es válida. Revísala en los ajustes."] = ("The address of the AI is not valid. Check it in the settings.", "AIのアドレスが無効です。設定を確認してください。"),
         ["Usa una dirección https: con http la API key viajaría sin cifrar."] = ("Use an https address: with http the API key would travel unencrypted.", "httpsのアドレスを使ってください。httpではAPIキーが暗号化されずに送信されます。"),
+        ["Las fuentes no explican este logro con claridad, así que la IA no lo resumió. Abre los enlaces."] = ("The sources do not clearly explain this achievement, so the AI did not summarise it. Open the links.", "出典にこの実績のはっきりした説明がないため、AIは要約しませんでした。リンクを開いてください。"),
         ["No se pudo conectar con la IA."] = ("Could not connect to the AI.", "AIに接続できませんでした。"),
         ["La IA rechazó la API key. Revísala en los ajustes."] = ("The AI rejected the API key. Check it in the settings.", "AIがAPIキーを拒否しました。設定を確認してください。"),
         ["La IA se quedó sin créditos o llegó a su límite gratis. Espera un rato, o usa otra API key u otro modelo en los ajustes."] = ("The AI ran out of credits or reached its free limit. Wait a while, or use another API key or model in the settings.", "AIのクレジット切れか、無料枠の上限です。しばらく待つか、設定で別のAPIキーかモデルを使ってください。"),

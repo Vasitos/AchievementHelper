@@ -42,7 +42,7 @@ public sealed class AchievementGuideService
         _persistedCache ??= await _settingsService.LoadGuidesCacheAsync(ct).ConfigureAwait(false);
 
         var cacheKey = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
-        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language)
+        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language && (cached.AiUsedOnlySources || !cached.IsAiEnhanced))
             return cached.AiFailed ? await SummarizeAndSaveAsync(cached, cacheKey, game, achievement, aiSettings, ct).ConfigureAwait(false) : cached;
 
         var candidateNames = BuildCandidateNames(achievement);
@@ -175,14 +175,17 @@ public sealed class AchievementGuideService
     private async Task<AchievementGuide> SummarizeAndSaveAsync(
         AchievementGuide guide, string cacheKey, SteamGame game, AchievementItem achievement, AppSettings? aiSettings, CancellationToken ct)
     {
-        if (aiSettings is not null)
+        // Without sources the AI would answer from memory and invent the steps.
+        if (aiSettings is not null && guide.HasExtractedContent)
         {
             try
             {
                 var aiSummary = await _aiSummarizer.TrySummarizeGuideAsync(
-                    aiSettings, game, achievement, guide.HasExtractedContent ? guide.SummaryText : string.Empty, ct).ConfigureAwait(false);
-                if (aiSummary is not null)
-                    guide = guide with { SummaryText = aiSummary, HasExtractedContent = true, IsAiEnhanced = true, AiFailed = false, AiNotice = null };
+                    aiSettings, game, achievement, guide.SummaryText, ct).ConfigureAwait(false);
+                if (aiSummary?.Contains(AiGuideSummarizer.NoAnswer, StringComparison.Ordinal) == true)
+                    guide = guide with { AiFailed = false, AiNotice = L.T("Las fuentes no explican este logro con claridad, así que la IA no lo resumió. Abre los enlaces.") };
+                else if (aiSummary is not null)
+                    guide = guide with { SummaryText = aiSummary, IsAiEnhanced = true, AiUsedOnlySources = true, AiFailed = false, AiNotice = null };
             }
             catch (AiSummaryException ex)
             {
@@ -214,8 +217,8 @@ public sealed class AchievementGuideService
 
             var urls = new[]
             {
-                $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsesort=toprated",
-                $"https://steamcommunity.com/app/{appId}/guides/?browsesort=toprated&requiredtags%5B%5D=Achievements"
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsefilter=toprated",
+                $"https://steamcommunity.com/app/{appId}/guides/?browsefilter=toprated&requiredtags%5B%5D=Achievements"
             };
 
             var guideHits = new List<SteamGuideSearchResult>();
@@ -234,7 +237,8 @@ public sealed class AchievementGuideService
             }
 
             var topGuides = new List<ParsedGuideDetail>();
-            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).Take(3))
+            // A guide of every achievement helps more than a popular one about something else.
+            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).OrderByDescending(g => g.Title.Contains("100%", StringComparison.Ordinal)).Take(3))
             {
                 var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
                 failed |= detail is null;
@@ -257,7 +261,7 @@ public sealed class AchievementGuideService
     {
         try
         {
-            var url = $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(query)}&browsesort=toprated";
+            var url = $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(query)}&browsefilter=toprated";
             var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
             return SteamGuideHtmlParser.ParseGuideSearchResults(html);
         }

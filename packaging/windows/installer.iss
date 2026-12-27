@@ -7,6 +7,9 @@ AppId=io.vasitos.achievement-helper
 AppName=Achievement Helper
 AppVersion={#AppVersion}
 AppPublisher=Vasitos
+; SignPath only signs files whose product name and version match the app.
+VersionInfoVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 AppPublisherURL=https://github.com/Vasitos/AchievementHelper
 DefaultDirName={localappdata}\Programs\Achievement Helper
 DisableProgramGroupPage=yes
