@@ -46,19 +46,19 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
 - **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
 - **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
-- **Resumen con IA opcional**, con Google Gemini, OpenRouter u Ollama en local.
-- **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en **Ajustes**.
-- **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en **Ajustes**.
+- **Resumen con IA opcional**, con OpenRouter (tiene modelos gratis), cualquier servicio compatible con OpenAI, Google Gemini u Ollama en local.
+- **Español, inglés y japonés.** La app sigue el idioma del sistema y puedes cambiarlo en los ajustes.
+- **Actualización automática.** Descarga la versión nueva, comprueba su SHA-256 y la instala al cerrar la app. Se puede desactivar en los ajustes.
 
 ## Primeros pasos
 
-1. Abre la app y pulsa **Usar** junto a tu cuenta, si Steam está instalado en ese PC. Si no, pega la URL de tu perfil en **Ajustes**.
+1. Abre la app y pulsa **Usar** junto a tu cuenta, si Steam está instalado en ese PC. Si no, pega la URL de tu perfil. Los ajustes se abren al pulsar tu perfil, arriba a la derecha.
 2. Si tus juegos no cargan, añade una API key. La web explica [cómo obtenerla paso a paso](https://vasitos.github.io/AchievementHelper/#api-key).
 3. Elige un juego y selecciona un logro para ver su guía.
 
 ## Privacidad
 
-Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Solo envía contenido a Gemini, OpenRouter u Ollama si activas el resumen con IA.
+Para ofrecerte tu cuenta, la app lee en los archivos locales de Steam solo el SteamID, el nombre visible y la fecha del último inicio de sesión. Si Steam no entrega tus datos por internet, lee también ahí tus juegos, el tiempo jugado y los logros. El nombre y la foto de la cabecera son los públicos de tu perfil. Las claves de API se guardan en tu PC, cifradas. Windows usa DPAPI. Linux usa el llavero del escritorio (GNOME Keyring o KWallet); si no hay ninguno, la clave de cifrado queda en un archivo que solo tu usuario puede leer, que protege menos. La app consulta Steam, DuckDuckGo y GitHub (para buscar y descargar versiones nuevas). Solo envía contenido al servicio de IA que elijas, y solo si activas el resumen con IA.
 
 ## Desarrollo
 

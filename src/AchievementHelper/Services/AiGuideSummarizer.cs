@@ -7,19 +7,26 @@ using AchievementHelper.Models;
 
 namespace AchievementHelper.Services;
 
+/// <summary>The AI could not make a summary. The message is for the user and never has the key.</summary>
+public sealed class AiSummaryException(string message) : Exception(message);
+
 /// <summary>
-/// Optional AI summarizer supporting Google Gemini and OpenRouter with an API key, and local Ollama.
+/// Optional AI summarizer for OpenRouter, any service compatible with OpenAI, Google Gemini and local Ollama.
 /// </summary>
 public sealed class AiGuideSummarizer
 {
     public const string ProviderNone = "Ninguno";
     public const string ProviderGemini = "Google Gemini";
     public const string ProviderOpenRouter = "OpenRouter";
+    public const string ProviderOpenAiCompatible = "Compatible con OpenAI";
     public const string ProviderOllama = "Ollama Local";
 
     public const string DefaultGeminiModel = "gemini-3.1-flash-lite";
     /// <summary>OpenRouter picks one of its free models for each request.</summary>
     public const string DefaultOpenRouterModel = "openrouter/free";
+
+    /// <summary>OpenRouter reserves credits for the whole limit. Reasoning models spend part of it before they answer.</summary>
+    private const int OpenRouterMaxTokens = 3000;
 
     private readonly HttpClient _http;
 
@@ -28,6 +35,7 @@ public sealed class AiGuideSummarizer
         _http = httpClient;
     }
 
+    /// <summary>Null when the AI is off. Throws <see cref="AiSummaryException"/> with a text for the user when it cannot answer.</summary>
     public async Task<string?> TrySummarizeGuideAsync(
         AppSettings settings,
         SteamGame game,
@@ -35,79 +43,78 @@ public sealed class AiGuideSummarizer
         string rawExtractedText,
         CancellationToken ct = default)
     {
-        if (string.Equals(settings.AiProvider, ProviderGemini, StringComparison.OrdinalIgnoreCase))
+        var prompt = BuildPrompt(game, achievement, rawExtractedText);
+        string? text;
+        switch (settings.AiProvider)
         {
-            if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
+            case ProviderGemini:
+                var geminiModel = OrDefault(settings.GeminiModel, DefaultGeminiModel);
+                var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(geminiModel)}:generateContent?key={Uri.EscapeDataString(RequireKey(settings.GeminiApiKey))}";
+                text = ParseGeminiResponseText(await PostAsync(url, BuildGeminiRequestJson(prompt), null, ct).ConfigureAwait(false));
+                break;
+            case ProviderOpenRouter:
+                var routerJson = BuildChatRequestJson(OrDefault(settings.OpenRouterModel, DefaultOpenRouterModel), prompt, OpenRouterMaxTokens);
+                text = ParseChatResponseText(await PostAsync("https://openrouter.ai/api/v1/chat/completions", routerJson, RequireKey(settings.OpenRouterApiKey), ct).ConfigureAwait(false));
+                break;
+            case ProviderOpenAiCompatible:
+                var chatUrl = BuildChatUrl(settings.OpenAiEndpoint, settings.OpenAiApiKey);
+                text = ParseChatResponseText(await PostAsync(chatUrl, BuildChatRequestJson(settings.OpenAiModel.Trim(), prompt), settings.OpenAiApiKey.Trim(), ct).ConfigureAwait(false));
+                break;
+            case ProviderOllama:
+                var endpoint = RequireHttpUrl(OrDefault(settings.OllamaEndpoint, "http://localhost:11434"));
+                text = ParseOllamaResponseText(await PostAsync($"{endpoint}/api/generate", BuildOllamaRequestJson(OrDefault(settings.OllamaModel, "llama3.2"), prompt), null, ct).ConfigureAwait(false));
+                break;
+            default:
                 return null;
-
-            var model = string.IsNullOrWhiteSpace(settings.GeminiModel)
-                ? DefaultGeminiModel
-                : settings.GeminiModel.Trim();
-
-            var prompt = BuildPrompt(game, achievement, rawExtractedText);
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(settings.GeminiApiKey.Trim())}";
-            var payload = BuildGeminiRequestJson(prompt);
-
-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var resp = await _http.PostAsync(url, content, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                return null;
-
-            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return ParseGeminiResponseText(json);
         }
 
-        if (string.Equals(settings.AiProvider, ProviderOpenRouter, StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.IsNullOrWhiteSpace(settings.OpenRouterApiKey))
-                return null;
-
-            var model = string.IsNullOrWhiteSpace(settings.OpenRouterModel)
-                ? DefaultOpenRouterModel
-                : settings.OpenRouterModel.Trim();
-
-            using var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
-            {
-                Content = new StringContent(BuildOpenRouterRequestJson(model, BuildPrompt(game, achievement, rawExtractedText)), Encoding.UTF8, "application/json")
-            };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.OpenRouterApiKey.Trim());
-            using var resp = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                return null;
-
-            return ParseOpenRouterResponseText(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-        }
-
-        if (string.Equals(settings.AiProvider, ProviderOllama, StringComparison.OrdinalIgnoreCase))
-        {
-            var endpoint = string.IsNullOrWhiteSpace(settings.OllamaEndpoint)
-                ? "http://localhost:11434"
-                : settings.OllamaEndpoint.Trim().TrimEnd('/');
-
-            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var baseUri) ||
-                (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
-            {
-                return null;
-            }
-
-            var model = string.IsNullOrWhiteSpace(settings.OllamaModel)
-                ? "llama3.2"
-                : settings.OllamaModel.Trim();
-
-            var prompt = BuildPrompt(game, achievement, rawExtractedText);
-            var payload = BuildOllamaRequestJson(model, prompt);
-
-            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            using var resp = await _http.PostAsync($"{endpoint}/api/generate", content, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                return null;
-
-            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return ParseOllamaResponseText(json);
-        }
-
-        return null;
+        return string.IsNullOrWhiteSpace(text) ? throw new AiSummaryException(L.T("La IA no devolvió ningún texto. Prueba con otro modelo.")) : text;
     }
+
+    private static string OrDefault(string value, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    private static string RequireKey(string key) =>
+        string.IsNullOrWhiteSpace(key) ? throw new AiSummaryException(L.T("Falta la API key de la IA. Añádela en los ajustes.")) : key.Trim();
+
+    private static string RequireHttpUrl(string address) =>
+        Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? address.Trim().TrimEnd('/')
+            : throw new AiSummaryException(L.T("La dirección de la IA no es válida. Revísala en los ajustes."));
+
+    /// <summary>Accepts the base address, such as https://api.example.com/v1, or the full one.</summary>
+    public static string BuildChatUrl(string endpoint, string apiKey)
+    {
+        var url = RequireHttpUrl(endpoint);
+        var uri = new Uri(url);
+        if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback && !string.IsNullOrWhiteSpace(apiKey))
+            throw new AiSummaryException(L.T("Usa una dirección https: con http la API key viajaría sin cifrar."));
+        return url.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase) ? url : url + "/chat/completions";
+    }
+
+    private async Task<string> PostAsync(string url, string json, string? apiKey, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            if (!string.IsNullOrEmpty(apiKey))
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                throw new AiSummaryException(DescribeError((int)response.StatusCode));
+            return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not AiSummaryException && !ct.IsCancellationRequested)
+        {
+            throw new AiSummaryException(L.T("No se pudo conectar con la IA."));
+        }
+    }
+
+    private static string DescribeError(int status) => status switch
+    {
+        401 or 403 => L.T("La IA rechazó la API key. Revísala en los ajustes."),
+        402 or 429 => L.T("La IA se quedó sin créditos o llegó a su límite gratis. Espera un rato, o usa otra API key u otro modelo en los ajustes."),
+        _ => L.T("La IA devolvió un error (HTTP {0}). Revisa el modelo y la API key en los ajustes.", status)
+    };
 
     public static string BuildPrompt(SteamGame game, AchievementItem achievement, string rawExtractedText)
     {
@@ -205,16 +212,16 @@ public sealed class AiGuideSummarizer
         }
     }
 
-    public static string BuildOpenRouterRequestJson(string model, string prompt) => JsonSerializer.Serialize(new
+    /// <summary>Only the model and the message: some compatible services reject the optional fields.</summary>
+    public static string BuildChatRequestJson(string model, string prompt, int? maxTokens = null)
     {
-        model,
-        messages = new[] { new { role = "user", content = prompt } },
-        temperature = 0.2,
-        // Reasoning models spend part of this before they start to answer.
-        max_tokens = 3000
-    });
+        var body = new Dictionary<string, object> { ["model"] = model, ["messages"] = new[] { new { role = "user", content = prompt } } };
+        if (maxTokens is int limit)
+            body["max_tokens"] = limit;
+        return JsonSerializer.Serialize(body);
+    }
 
-    public static string? ParseOpenRouterResponseText(string json)
+    public static string? ParseChatResponseText(string json)
     {
         try
         {

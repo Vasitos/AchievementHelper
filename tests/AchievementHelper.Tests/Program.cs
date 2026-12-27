@@ -280,11 +280,11 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     var parsedOllama = AiGuideSummarizer.ParseOllamaResponseText(ollamaResp);
     Assert(parsedOllama is not null && parsedOllama.Contains("capitán", StringComparison.Ordinal), "Ollama response parse failed");
 
-    var routerReq = AiGuideSummarizer.BuildOpenRouterRequestJson("openrouter/free", "Resume este logro");
+    var routerReq = AiGuideSummarizer.BuildChatRequestJson("openrouter/free", "Resume este logro");
     Assert(routerReq.Contains("\"model\":\"openrouter/free\"") && routerReq.Contains("\"content\":\"Resume este logro\""), "OpenRouter request failed");
-    Assert(AiGuideSummarizer.ParseOpenRouterResponseText("""{ "choices": [ { "message": { "content": " • Ve al templo. " } } ] }""") == "• Ve al templo.", "OpenRouter response parse failed");
+    Assert(AiGuideSummarizer.ParseChatResponseText("""{ "choices": [ { "message": { "content": " • Ve al templo. " } } ] }""") == "• Ve al templo.", "OpenRouter response parse failed");
     foreach (var bad in new[] { """{ "error": { "code": 402, "message": "x" } }""", """{ "choices": [] }""", """{ "choices": [ { "message": { "content": null } } ] }""", "<html>" })
-        Assert(AiGuideSummarizer.ParseOpenRouterResponseText(bad) is null, $"'{bad}' has no answer");
+        Assert(AiGuideSummarizer.ParseChatResponseText(bad) is null, $"'{bad}' has no answer");
 
     var hiddenPrompt = AiGuideSummarizer.BuildPrompt(
         new SteamGame { AppId = 1245620, Name = "ELDEN RING" },
@@ -326,6 +326,39 @@ RunTest("LocalSteamLibraryService parses libraryfolders.vdf and appmanifest_*.ac
     """;
     var app = LocalSteamLibraryService.ParseAppManifestAcf(acf);
     Assert(app is { AppId: 1091500, Name: "Cyberpunk 2077" }, "ACF parse failed");
+});
+
+RunTest("AiGuideSummarizer uses any service compatible with OpenAI and explains its errors", () =>
+{
+    var handler = new RecordingHandler();
+    var ai = new AiGuideSummarizer(new HttpClient(handler));
+    string? Ask(string endpoint, string key, string provider = AiGuideSummarizer.ProviderOpenAiCompatible) => ai.TrySummarizeGuideAsync(
+        new AppSettings { AiProvider = provider, OpenAiEndpoint = endpoint, OpenAiApiKey = key, OpenAiModel = "m" },
+        new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, "Texto").GetAwaiter().GetResult();
+    string Error(Func<string?> ask)
+    {
+        try { ask(); }
+        catch (AiSummaryException ex) { return ex.Message; }
+        throw new InvalidOperationException("An error was expected");
+    }
+
+    handler.Body = """{ "choices": [ { "message": { "content": "Hecho" } } ] }""";
+    Assert(Ask("https://ai.example.com/v1/", "KEY") == "Hecho" && handler.Url == "https://ai.example.com/v1/chat/completions" && handler.Key == "KEY", "The base address failed");
+    Assert(Ask("http://192.168.1.5:1234/v1/chat/completions", "") == "Hecho" && handler.Url == "http://192.168.1.5:1234/v1/chat/completions" && handler.Key is null, "A service without a key failed");
+    Assert(Ask("http://localhost:1234/v1", "KEY") == "Hecho", "A key may travel inside this computer");
+
+    handler.Url = null;
+    Assert(Error(() => Ask("http://ai.example.com/v1", "KEY")).Contains("https") && handler.Url is null, "The key must not travel unencrypted");
+    Error(() => Ask("file:///etc/passwd", ""));
+    Assert(Error(() => Ask("", "", AiGuideSummarizer.ProviderOpenRouter)).Contains("Falta la API key") && handler.Url is null, "A missing key must be explained without a request");
+    Assert(Ask("", "", AiGuideSummarizer.ProviderNone) is null, "Without AI there is no error");
+
+    foreach (var (status, expected) in new[] { (401, "rechazó"), (402, "sin créditos"), (429, "sin créditos"), (500, "HTTP 500") })
+    {
+        handler.Status = status;
+        var message = Error(() => Ask("https://ai.example.com/v1", "SECRET"));
+        Assert(message.Contains(expected) && !message.Contains("SECRET"), $"HTTP {status} gave '{message}'");
+    }
 });
 
 RunTest("SteamApiParser applies incremental stat progress and SteamGuideHtmlParser extracts images", () =>
@@ -508,9 +541,9 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
 {
     var keyring = new FakeKeyring();
     SettingsService NewService() => new(dir, new LinuxSecretProtector(keyring, Path.Combine(dir, "secret.key")));
-    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123", OpenRouterApiKey = "ROUTER456", Language = "ja", AutoUpdate = false }).GetAwaiter().GetResult();
+    NewService().SaveSettingsAsync(new AppSettings { SteamApiKey = "ABC123", OpenRouterApiKey = "ROUTER456", OpenAiApiKey = "OPENAI789", Language = "ja", AutoUpdate = false }).GetAwaiter().GetResult();
     var json = File.ReadAllText(Path.Combine(dir, "settings.json"));
-    Assert(!json.Contains("ABC123", StringComparison.Ordinal) && !json.Contains("ROUTER456", StringComparison.Ordinal), "API key written in plain text");
+    Assert(!json.Contains("ABC123", StringComparison.Ordinal) && !json.Contains("ROUTER456", StringComparison.Ordinal) && !json.Contains("OPENAI789", StringComparison.Ordinal), "API key written in plain text");
     if (!OperatingSystem.IsWindows())
         Assert(File.GetUnixFileMode(Path.Combine(dir, "settings.json")) == (UnixFileMode.UserRead | UnixFileMode.UserWrite), "settings.json must be 0600");
 
@@ -523,7 +556,7 @@ RunTest("SettingsService keeps a stored API key while the keyring is locked", ()
     keyring.Available = true;
     var unlocked = NewService();
     settings = unlocked.LoadSettingsAsync().GetAwaiter().GetResult();
-    Assert(settings is { SteamApiKey: "ABC123", OpenRouterApiKey: "ROUTER456", Language: "ja", AutoUpdate: false } && unlocked.ReadLanguage() == "ja", "Saving while locked erased the key");
+    Assert(settings is { SteamApiKey: "ABC123", OpenRouterApiKey: "ROUTER456", OpenAiApiKey: "OPENAI789", Language: "ja", AutoUpdate: false } && unlocked.ReadLanguage() == "ja", "Saving while locked erased the key");
 
     settings.SteamApiKey = string.Empty;
     unlocked.SaveSettingsAsync(settings).GetAwaiter().GetResult();
@@ -677,7 +710,7 @@ RunTest("Translations has every text of the app", () =>
     Assert(used.Count > 200, "The texts were not found in the source");
     used.UnionWith([
         "Más fáciles primero (% global alto)", "Más difíciles / raros primero (% global bajo)", "Alfabético (A - Z)", "Fecha de desbloqueo (recientes)",
-        "Todas", "Solo fijados", "Perdible", "Multijugador", "DLC", AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOllama]);
+        "Todas", "Solo fijados", "Perdible", "Multijugador", "DLC", AiGuideSummarizer.ProviderNone, AiGuideSummarizer.ProviderOpenAiCompatible, AiGuideSummarizer.ProviderOllama]);
 
     Assert(!used.Except(Translations.All.Keys).Any(), "Not translated: " + string.Join(" | ", used.Except(Translations.All.Keys)));
     Assert(!Translations.All.Keys.Except(used).Any(), "No longer used: " + string.Join(" | ", Translations.All.Keys.Except(used)));
@@ -705,7 +738,7 @@ RunTest($"MainWindow fits its minimum sizes and names every control ({language})
     foreach (var compact in new[] { false, true })
     foreach (var (tab, provider) in new[]
     {
-        ("account", AiGuideSummarizer.ProviderNone), ("ai", AiGuideSummarizer.ProviderGemini), ("ai", AiGuideSummarizer.ProviderOpenRouter),
+        ("account", AiGuideSummarizer.ProviderNone), ("ai", AiGuideSummarizer.ProviderGemini), ("ai", AiGuideSummarizer.ProviderOpenRouter), ("ai", AiGuideSummarizer.ProviderOpenAiCompatible),
         ("ai", AiGuideSummarizer.ProviderOllama), ("app", AiGuideSummarizer.ProviderNone)
     })
     {
@@ -1008,6 +1041,21 @@ sealed class EmptySteam : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
         Task.FromResult(new HttpResponseMessage { Content = new StringContent("<!DOCTYPE html><html></html>") });
+}
+
+sealed class RecordingHandler : HttpMessageHandler
+{
+    public string Body { get; set; } = "{}";
+    public int Status { get; set; } = 200;
+    public string? Url { get; set; }
+    public string? Key { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Url = request.RequestUri!.AbsoluteUri;
+        Key = request.Headers.Authorization?.Parameter;
+        return Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)Status) { Content = new StringContent(Body) });
+    }
 }
 
 sealed class FixedAnswer(byte[] content) : HttpMessageHandler

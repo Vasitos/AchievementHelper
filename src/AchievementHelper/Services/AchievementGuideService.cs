@@ -156,6 +156,7 @@ public sealed class AchievementGuideService
         var fallbackLinks = BuildFallbackLinks(game, achievement);
         var finalSummary = summaryBuilder.ToString().Trim();
         bool isAiEnhanced = false;
+        string? aiNotice = null;
 
         if (aiSettings is not null &&
             !string.Equals(aiSettings.AiProvider, AiGuideSummarizer.ProviderNone, StringComparison.OrdinalIgnoreCase))
@@ -174,9 +175,10 @@ public sealed class AchievementGuideService
             {
                 throw;
             }
-            catch
+            catch (AiSummaryException ex)
             {
-                // Keep non-AI extracted summary on transient AI errors
+                // The guide without AI is still useful.
+                aiNotice = ex.Message;
             }
         }
 
@@ -190,7 +192,8 @@ public sealed class AchievementGuideService
             ImageUrls = imageUrls,
             FetchedAt = DateTimeOffset.Now,
             HasExtractedContent = hasExtracted || isAiEnhanced,
-            IsAiEnhanced = isAiEnhanced
+            IsAiEnhanced = isAiEnhanced,
+            AiNotice = aiNotice
         };
 
         if (result.HasExtractedContent)

@@ -17,7 +17,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
   - `Services/SteamApiParser.cs`, `SteamGuideHtmlParser.cs`, `WebSearchHtmlParser.cs`: pure parsers, no network.
   - `Services/LocalSteamLibraryService.cs`, `SteamStatsFileParser.cs`: accounts, games and achievements from the Steam client files. Used when Steam gives nothing online (no key, private profile).
   - `Services/AchievementGuideService.cs`: builds a guide from Steam Community guides and web results.
-  - `Services/AiGuideSummarizer.cs`: optional Gemini, OpenRouter or Ollama summary.
+  - `Services/AiGuideSummarizer.cs`: optional summary with OpenRouter, any OpenAI-compatible service, Gemini or Ollama.
   - `Services/SettingsService.cs`: settings, caches and notes, in the folder given by `AppPaths`.
   - `Services/Platform/`: everything that depends on the system. `PlatformServices` picks the Windows or Linux adapters.
     - `ISecretProtector`: DPAPI on Windows; AES-GCM on Linux, with its key in the libsecret keyring or a `0600` file.

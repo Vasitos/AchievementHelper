@@ -51,6 +51,9 @@ public sealed class MainViewModel : ObservableObject
     private string _geminiModel = "gemini-3.1-flash-lite";
     private string _openRouterApiKey = string.Empty;
     private string _openRouterModel = AiGuideSummarizer.DefaultOpenRouterModel;
+    private string _openAiEndpoint = string.Empty;
+    private string _openAiApiKey = string.Empty;
+    private string _openAiModel = string.Empty;
     private string _ollamaEndpoint = "http://localhost:11434";
     private string _ollamaModel = "llama3.2";
 
@@ -131,8 +134,9 @@ public sealed class MainViewModel : ObservableObject
         AiProviderOptions = new[]
         {
             AiGuideSummarizer.ProviderNone,
-            AiGuideSummarizer.ProviderGemini,
             AiGuideSummarizer.ProviderOpenRouter,
+            AiGuideSummarizer.ProviderOpenAiCompatible,
+            AiGuideSummarizer.ProviderGemini,
             AiGuideSummarizer.ProviderOllama
         };
 
@@ -261,6 +265,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _resolvedSteamId64, value))
                 OnPropertyChanged(nameof(HasConnectedProfile));
+                OnPropertyChanged(nameof(AccountTooltip));
         }
     }
 
@@ -272,6 +277,10 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public bool HasConnectedProfile => !string.IsNullOrWhiteSpace(ResolvedSteamId64);
+
+    public string AccountTooltip => HasConnectedProfile
+        ? L.T("Abrir los ajustes. Conectado con SteamID {0}", ResolvedSteamId64)
+        : L.T("Abrir los ajustes");
 
     public bool IsSettingsExpanded
     {
@@ -288,6 +297,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsGeminiSelected));
                 OnPropertyChanged(nameof(IsOpenRouterSelected));
+                OnPropertyChanged(nameof(IsOpenAiCompatibleSelected));
                 OnPropertyChanged(nameof(IsOllamaSelected));
             }
         }
@@ -295,6 +305,7 @@ public sealed class MainViewModel : ObservableObject
 
     public bool IsGeminiSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderGemini, StringComparison.OrdinalIgnoreCase);
     public bool IsOpenRouterSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOpenRouter, StringComparison.OrdinalIgnoreCase);
+    public bool IsOpenAiCompatibleSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOpenAiCompatible, StringComparison.OrdinalIgnoreCase);
     public bool IsOllamaSelected => string.Equals(AiProvider, AiGuideSummarizer.ProviderOllama, StringComparison.OrdinalIgnoreCase);
 
     public string GeminiApiKey
@@ -319,6 +330,24 @@ public sealed class MainViewModel : ObservableObject
     {
         get => _openRouterModel;
         set => SetProperty(ref _openRouterModel, value);
+    }
+
+    public string OpenAiEndpoint
+    {
+        get => _openAiEndpoint;
+        set => SetProperty(ref _openAiEndpoint, value);
+    }
+
+    public string OpenAiApiKey
+    {
+        get => _openAiApiKey;
+        set => SetProperty(ref _openAiApiKey, value);
+    }
+
+    public string OpenAiModel
+    {
+        get => _openAiModel;
+        set => SetProperty(ref _openAiModel, value);
     }
 
     public string OllamaEndpoint
@@ -761,6 +790,9 @@ public sealed class MainViewModel : ObservableObject
         OllamaModel = string.IsNullOrWhiteSpace(settings.OllamaModel) ? "llama3.2" : settings.OllamaModel;
 
         OpenRouterApiKey = settings.OpenRouterApiKey;
+        OpenAiEndpoint = settings.OpenAiEndpoint;
+        OpenAiApiKey = settings.OpenAiApiKey;
+        OpenAiModel = settings.OpenAiModel;
         OpenRouterModel = string.IsNullOrWhiteSpace(settings.OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : settings.OpenRouterModel;
         AutoUpdate = settings.AutoUpdate;
         LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
@@ -1431,6 +1463,7 @@ public sealed class MainViewModel : ObservableObject
         AiProvider = AiGuideSummarizer.ProviderNone;
         GeminiApiKey = string.Empty;
         OpenRouterApiKey = string.Empty;
+        OpenAiApiKey = string.Empty;
         _userLibraryGames.Clear();
         _allAchievements.Clear();
         DisplayedGames.Clear();
@@ -1474,6 +1507,9 @@ public sealed class MainViewModel : ObservableObject
             GeminiApiKey = GeminiApiKey.Trim(),
             GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? "gemini-3.1-flash-lite" : GeminiModel.Trim(),
             OpenRouterApiKey = OpenRouterApiKey.Trim(),
+            OpenAiEndpoint = OpenAiEndpoint.Trim(),
+            OpenAiApiKey = OpenAiApiKey.Trim(),
+            OpenAiModel = OpenAiModel.Trim(),
             OpenRouterModel = string.IsNullOrWhiteSpace(OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : OpenRouterModel.Trim(),
             Language = _language,
             AutoUpdate = AutoUpdate,

@@ -71,27 +71,27 @@
                                           ToolTip.Tip="{l:T 'Actualizar logros automáticamente cada 60 segundos'}" />
                         </StackPanel>
                     </Border>
-                    <Border Classes="account"
+                    <!-- The profile opens the settings -->
+                    <Button Classes="account"
                             Classes.connected="{Binding HasConnectedProfile}"
-                            Background="{StaticResource SuccessSurfaceBrush}" CornerRadius="{StaticResource Radius}" Padding="4"
-                            ToolTip.Tip="{Binding ResolvedSteamId64, StringFormat={l:T 'Conectado con SteamID {0}'}}">
+                            Theme="{StaticResource SecondaryButtonTheme}"
+                            AutomationProperties.Name="{l:T 'Perfil y ajustes'}"
+                            ToolTip.Tip="{Binding AccountTooltip}"
+                            Command="{Binding ToggleSettingsCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Border Classes="picture" Width="26" Height="26">
                                 <Panel>
-                                    <ctrl:Icon Data="{StaticResource IconUser}" Foreground="{StaticResource SuccessBrush}" />
+                                    <ctrl:Icon Data="{StaticResource IconUser}" />
                                     <Image ctrl:RemoteImage.Url="{Binding ConnectedAccount.AvatarUrl}" Stretch="UniformToFill" />
                                 </Panel>
                             </Border>
-                            <TextBlock Classes="caption success account" Text="{Binding ConnectedAccount.Name}"
-                                       FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"
+                            <TextBlock Classes="caption account" Classes.success="{Binding HasConnectedProfile}"
+                                       Text="{Binding ConnectedAccount.Name, FallbackValue={l:T 'Conectar cuenta'}}"
+                                       FontWeight="SemiBold" VerticalAlignment="Center"
                                        MaxWidth="150" TextTrimming="CharacterEllipsis" />
+                            <ctrl:Icon Data="{StaticResource IconSettings}" VerticalAlignment="Center" Margin="0,0,4,0" />
                         </StackPanel>
-                    </Border>
-                    <Button Classes="collapsible" Content="{l:T 'Ajustes'}"
-                            ctrl:Icon.Data="{StaticResource IconSettings}"
-                            ToolTip.Tip="{l:T 'Ajustes'}"
-                            Theme="{StaticResource SecondaryButtonTheme}"
-                            Command="{Binding ToggleSettingsCommand}" />
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
@@ -233,7 +233,7 @@
                             </Grid>
 
                             <!-- OpenRouter Fields -->
-                            <Grid Classes="second" IsVisible="{Binding IsOpenRouterSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12">
+                            <Grid Classes="second" IsVisible="{Binding IsOpenRouterSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="5">
                                 <StackPanel Spacing="5">
                                     <DockPanel>
                                         <Button Content="{l:T 'Crear clave'}"
@@ -258,7 +258,35 @@
                                              ToolTip.Tip="{l:T 'openrouter/free elige un modelo gratis en cada consulta'}"
                                              PlaceholderText="openrouter/free" />
                                 </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" TextWrapping="Wrap" Text="{l:T 'Con una cuenta gratis y sin créditos puedes hacer 50 consultas al día a los modelos gratis.'}" />
                             </Grid>
+
+                            <!-- Any service compatible with OpenAI -->
+                            <StackPanel Classes="second" Spacing="5" IsVisible="{Binding IsOpenAiCompatibleSelected}">
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                    <StackPanel Spacing="5">
+                                        <TextBlock Classes="label" Text="{l:T 'Dirección (URL base)'}" TextTrimming="CharacterEllipsis" />
+                                        <TextBox Text="{Binding OpenAiEndpoint}"
+                                                 AutomationProperties.Name="{l:T 'Dirección (URL base)'}"
+                                                 PlaceholderText="https://api.openai.com/v1" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="5">
+                                        <TextBlock Classes="label" Text="{l:T 'API key (opcional)'}" TextTrimming="CharacterEllipsis" />
+                                        <TextBox Text="{Binding OpenAiApiKey}"
+                                                 AutomationProperties.Name="{l:T 'API key (opcional)'}"
+                                                 PasswordChar="●"
+                                                 RevealPassword="{Binding ShowApiKeys}"
+                                                 PlaceholderText="sk-..." />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="5">
+                                        <TextBlock Classes="label" Text="{l:T 'Modelo'}" />
+                                        <TextBox Text="{Binding OpenAiModel}"
+                                                 AutomationProperties.Name="{l:T 'Modelo'}"
+                                                 PlaceholderText="{l:T 'Nombre del modelo'}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Sirve cualquier servicio compatible con OpenAI, como Groq, Mistral o LM Studio en tu PC.'}" />
+                            </StackPanel>
 
                             <!-- Ollama Fields -->
                             <Grid Classes="second" IsVisible="{Binding IsOllamaSelected}" ColumnDefinitions="2*,*" ColumnSpacing="12">
@@ -858,6 +886,10 @@
 
                                         <!-- Guide Content -->
                                         <StackPanel Spacing="12" IsVisible="{Binding SelectedAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                                            <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                                                       Text="{Binding SelectedAchievement.Guide.AiNotice, FallbackValue={x:Null}}"
+                                                       IsVisible="{Binding SelectedAchievement.Guide.AiNotice, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"
+                                                       AutomationProperties.LiveSetting="Polite" />
                                             <Border Classes="card" Padding="14">
                                                 <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding SelectedAchievement.Guide.SummaryText}"
                                                                      TextWrapping="Wrap" />

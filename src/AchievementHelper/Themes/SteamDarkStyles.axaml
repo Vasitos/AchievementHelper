@@ -207,20 +207,19 @@
     <Style Selector="Grid.form > :is(Control).second">
         <Setter Property="Grid.Column" Value="2" />
     </Style>
-    <Style Selector="Grid.form > :is(Control).actions">
-        <Setter Property="Grid.Column" Value="4" />
-        <Setter Property="VerticalAlignment" Value="Bottom" />
-    </Style>
-    <Style Selector="Grid.form > Button.connect">
+    <Style Selector="Grid.form > :is(Control).actions, Grid.form > Button.connect">
         <Setter Property="Grid.Column" Value="4" />
         <Setter Property="Margin" Value="0,29,0,0" />
         <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style Selector="Border.account">
-        <Setter Property="IsVisible" Value="False" />
+    <Style Selector="Button.account">
+        <Setter Property="Padding" Value="4,3" />
     </Style>
-    <Style Selector="Border.account.connected">
-        <Setter Property="IsVisible" Value="True" />
+    <Style Selector="Button.account.connected">
+        <Setter Property="Background" Value="{StaticResource SuccessSurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.account.connected:pointerover">
+        <Setter Property="Background" Value="{StaticResource ButtonSecondaryHoverBrush}" />
     </Style>
     <ContainerQuery Name="window" Query="max-width:1140">
         <Style Selector="TextBlock.account, Button.update /template/ ContentPresenter">

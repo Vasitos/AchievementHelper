@@ -20,6 +20,9 @@ public sealed class AppSettings
     public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
     public string OpenRouterApiKey { get; set; } = string.Empty;
     public string OpenRouterModel { get; set; } = "openrouter/free";
+    public string OpenAiEndpoint { get; set; } = string.Empty;
+    public string OpenAiApiKey { get; set; } = string.Empty;
+    public string OpenAiModel { get; set; } = string.Empty;
     public string OllamaEndpoint { get; set; } = "http://localhost:11434";
     public string OllamaModel { get; set; } = "llama3.2";
 }
