@@ -1,25 +1,78 @@
-# Achievement Helper para Steam
+<div align="center">
 
-Aplicación de escritorio nativa para Windows (WPF / .NET 11) que comprueba tus logros de cualquier juego de Steam, separa automáticamente los **faltantes** de los **desbloqueados** y genera una **pequeña guía gratuita (sin APIs de pago)** con enlaces clicables a las fuentes originales.
+<img src="docs/web/assets/icon.png" width="96" alt="Icono de Achievement Helper">
 
-## Características
-- **Conexión flexible con Steam**:
-  - Funciona **sin API Key** usando tu perfil público de Steam (URL, Vanity ID o SteamID64).
-  - Soporta opcionalmente una **Steam Web API Key** (`https://steamcommunity.com/dev/apikey`) para cargar bibliotecas grandes más rápido.
-- **Buscador de juegos**: Filtra tu biblioteca o busca cualquier juego directamente en la tienda de Steam por nombre o `AppID`.
-- **Separación clara de logros**:
-  - Pestañas dedicadas para **Faltantes**, **Desbloqueados** y **Todos**, con barra de progreso, rareza global (`%`), filtro por texto, filtro de logros ocultos y ordenación.
-- **Pequeña guía + enlaces fuente**:
-  - Al seleccionar un logro, busca automáticamente en **Guías de Steam Community** (en español e inglés) y en resultados web/wikis públicas, extrayendo los pasos relevantes y mostrando las **URLs exactas de donde salió la información**, además de accesos rápidos a Steam Guides, búsqueda web y YouTube.
-  - **IA opcional**: En `⚙ Configurar Cuenta Steam` puedes activar opcionalmente **Google Gemini** (compatible con el nivel gratuito de Google AI Studio) o **Ollama Local** para resumir las guías en viñetas claras en español conservando siempre los enlaces fuente.
-- **Exportación**: Exporta tus logros faltantes con sus guías y fuentes a un archivo Markdown (`.md`).
+# Achievement Helper
 
-## Cómo ejecutar
+**Los logros de Steam que te faltan, con su guía al lado.**
+
+[![Versión](https://img.shields.io/github/v/release/Vasitos/AchievementHelper?label=versi%C3%B3n&color=ffae1a)](https://github.com/Vasitos/AchievementHelper/releases/latest)
+[![Release](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml/badge.svg)](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml)
+[![semantic-release](https://img.shields.io/badge/semantic--release-conventional-e10079)](https://semantic-release.gitbook.io)
+
+[Sitio web](https://vasitos.github.io/AchievementHelper/) · [Descargas](https://github.com/Vasitos/AchievementHelper/releases/latest) · [Informar de un fallo](https://github.com/Vasitos/AchievementHelper/issues)
+
+</div>
+
+Achievement Helper es una app gratuita para Windows. Lee tu perfil de Steam, separa los logros pendientes de los conseguidos y busca cómo obtener cada uno, siempre con enlaces a las fuentes.
+
+## Descarga
+
+| Archivo | Para quién |
+| --- | --- |
+| [Instalador](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Setup-x64.exe) | Uso habitual. Crea el acceso en el menú Inicio y no pide permisos de administrador. |
+| [Portable](https://github.com/Vasitos/AchievementHelper/releases/latest/download/AchievementHelper-Portable-x64.exe) | Un solo `.exe` que se ejecuta sin instalar. |
+
+Requiere Windows 10 u 11 de 64 bits. No hace falta instalar .NET. Ambas versiones guardan sus datos en `%LOCALAPPDATA%`.
+
+> [!NOTE]
+> Los ejecutables no están firmados, así que SmartScreen puede mostrar un aviso. Cada versión incluye `SHA256SUMS.txt` para comprobar la descarga.
+
+## Funciones
+
+- **Sin API key obligatoria.** Basta con un perfil público: URL, nombre personalizado o SteamID64. La [Steam Web API key](https://steamcommunity.com/dev/apikey) es opcional y acelera las bibliotecas grandes.
+- **Logros separados.** Pestañas de faltantes, desbloqueados y todos, con progreso, rareza global, filtros y orden.
+- **Guías con fuentes.** Busca en las guías de Steam Community, en español e inglés, y en webs públicas.
+- **Modo Mini.** Ventana compacta, siempre encima y con actualización cada 60 segundos.
+- **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
+- **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
+- **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.
+- **Resumen con IA opcional**, con Google Gemini u Ollama en local.
+
+## Primeros pasos
+
+1. En Steam, pon en **Público** tu perfil y los **Detalles de juegos**.
+2. Abre la app, pulsa **Configurar Cuenta Steam** y pega la URL de tu perfil.
+3. Elige un juego y selecciona un logro para ver su guía.
+
+## Privacidad
+
+Las claves de API se guardan en tu PC, cifradas con DPAPI de Windows. La app consulta Steam, DuckDuckGo y GitHub (para avisar de versiones nuevas). Solo envía contenido a Gemini u Ollama si activas el resumen con IA.
+
+## Desarrollo
+
+Necesitas Windows y el SDK de .NET 11.
+
 ```powershell
-dotnet run --project src/AchievementHelper
+dotnet run --project src/AchievementHelper            # abrir la app
+dotnet run --project tests/AchievementHelper.Tests    # pruebas
+./scripts/package.ps1 -Version 0.0.0                  # portable e instalador (requiere Inno Setup 6)
+node scripts/check-web.mjs                            # comprobar la web
 ```
 
-## Cómo ejecutar las pruebas
-```powershell
-dotnet run --project tests/AchievementHelper.Tests
-```
+La web está en `docs/web` y no necesita compilación. La guía completa para colaborar está en [AGENTS.md](AGENTS.md).
+
+### Versiones
+
+[semantic-release](https://semantic-release.gitbook.io) calcula la versión, crea el tag y publica la release al llegar a `main`. Los commits siguen [Conventional Commits](https://www.conventionalcommits.org/es/):
+
+| Commit | Versión |
+| --- | --- |
+| `fix:` o `perf:` | Parche (`1.3.2` → `1.3.3`) |
+| `feat:` | Menor (`1.3.2` → `1.4.0`) |
+| Pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
+| `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No publica |
+
+---
+
+Proyecto independiente, sin relación con Valve. Steam es una marca de Valve Corporation.
