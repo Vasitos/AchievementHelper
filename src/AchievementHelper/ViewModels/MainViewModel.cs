@@ -122,6 +122,7 @@ public sealed class MainViewModel : ObservableObject
         ToggleCompactModeCommand = new RelayCommand(_ => IsCompactMode = !IsCompactMode);
         ToggleAutoRefreshCommand = new RelayCommand(_ => IsAutoRefreshEnabled = !IsAutoRefreshEnabled);
         ToggleFriendCompareCommand = new RelayCommand(_ => IsFriendCompareExpanded = !IsFriendCompareExpanded);
+        ClearAllDataCommand = new AsyncRelayCommand(ClearAllDataAsync);
         ClearAchievementFiltersCommand = new RelayCommand(_ => ClearAchievementFilters());
         OpenStorePageCommand = new RelayCommand(_ =>
         {
@@ -165,6 +166,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ToggleCompactModeCommand { get; }
     public RelayCommand ToggleAutoRefreshCommand { get; }
     public RelayCommand ToggleFriendCompareCommand { get; }
+    public AsyncRelayCommand ClearAllDataCommand { get; }
     public RelayCommand ClearAchievementFiltersCommand { get; }
     public RelayCommand OpenStorePageCommand { get; }
     public AsyncRelayCommand ConnectAndLoadGamesCommand { get; }
@@ -1068,6 +1070,29 @@ public sealed class MainViewModel : ObservableObject
         StatusMessage = AiProvider == AiGuideSummarizer.ProviderNone
             ? "IA desactivada (modo 100% sin IA)."
             : $"Configuración de IA guardada ({AiProvider}). Pulsa 'Actualizar' en un logro para regenerar su guía.";
+    }
+
+    private async Task ClearAllDataAsync()
+    {
+        await _settingsService.ClearAllDataAsync();
+        SteamProfileInput = string.Empty;
+        SteamApiKey = string.Empty;
+        ResolvedSteamId64 = string.Empty;
+        AiProvider = AiGuideSummarizer.ProviderNone;
+        GeminiApiKey = string.Empty;
+        _userLibraryGames.Clear();
+        _allAchievements.Clear();
+        DisplayedGames.Clear();
+        DisplayedAchievements.Clear();
+        SelectedGame = null;
+        SelectedAchievement = null;
+        ErrorMessage = null;
+        FriendProfileInput = string.Empty;
+        ClearFriendComparison();
+        NotifyAchievementSummaryChanged();
+        IsSettingsExpanded = true;
+        ShowToast("Datos locales borrados");
+        StatusMessage = "Configura tu perfil de Steam para comenzar.";
     }
 
     private void ClearAchievementFilters()
