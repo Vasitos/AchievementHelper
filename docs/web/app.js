@@ -73,13 +73,28 @@ function toast(icon, label, text) {
 }
 
 document.addEventListener('click', (e) => {
-  const link = e.target.closest('.side li a');
+  const link = e.target.closest('.side li a, article a[href^="#"]');
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
   if (location.hash !== link.hash) history.pushState(null, '', link.hash);
   open(link.hash.slice(1), true);
 });
 addEventListener('popstate', () => open(location.hash.slice(1) || 'guias'));
+
+/* API key guide: one step at a time. Without JavaScript every step is shown. */
+const steps = $$('[data-demo] > li');
+let step = 0;
+function showStep(n) {
+  step = n;
+  steps.forEach((el, i) => { el.hidden = i !== n; });
+  $('[data-at]').textContent = t('Paso {n} de 4').replace('{n}', n + 1);
+  $('[data-prev]').disabled = n === 0;
+  $('[data-next]').disabled = n === steps.length - 1;
+}
+$('[data-prev]').addEventListener('click', () => showStep(step - 1));
+$('[data-next]').addEventListener('click', () => showStep(step + 1));
+$('[data-steps]').hidden = false;
+showStep(0);
 
 $('[data-search]').addEventListener('input', (e) => {
   const plain = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -100,5 +115,7 @@ function light(n) {
 }
 
 score();
-open(links.some((a) => a.hash === location.hash) ? location.hash.slice(1) : 'guias');
+const linked = links.some((a) => a.hash === location.hash);
+open(linked ? location.hash.slice(1) : 'guias');
 document.documentElement.classList.add('js');
+if (linked) $('.view').scrollIntoView(); // The app links straight to a guide, below the cover.

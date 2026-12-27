@@ -12,7 +12,8 @@ public sealed class SteamService
 {
     public HttpClient Http { get; }
 
-    public SteamService()
+    /// <param name="handler">Replaces the connection in tests.</param>
+    public SteamService(HttpMessageHandler? handler = null)
     {
         var cookies = new CookieContainer();
         var steamBase = new Uri("https://steamcommunity.com");
@@ -25,7 +26,7 @@ public sealed class SteamService
             cookies.Add(baseUri, new Cookie("mature_content", "1"));
         }
 
-        var handler = new SocketsHttpHandler
+        handler ??= new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
             AllowAutoRedirect = true,
@@ -103,6 +104,26 @@ public sealed class SteamService
         return SteamApiParser.ParseOwnedGamesXml(xml);
     }
 
+    /// <summary>Names of the games that are in the store. Needs no API key. Games without an answer are left out.</summary>
+    public async Task<Dictionary<int, string>> GetStoreNamesAsync(IEnumerable<int> appIds, CancellationToken ct = default)
+    {
+        var names = new Dictionary<int, string>();
+        foreach (var chunk in appIds.Chunk(100)) // Keeps the URL short enough for Steam.
+        {
+            var request = JsonSerializer.Serialize(new
+            {
+                ids = chunk.Select(appid => new { appid }),
+                context = new { language = "spanish", country_code = "US" },
+                data_request = new { }
+            });
+            var json = await TryGetStringAsync($"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={Uri.EscapeDataString(request)}", ct).ConfigureAwait(false);
+            foreach (var game in SteamApiParser.ParseStoreItemsJson(json))
+                names[game.AppId] = game.Name;
+        }
+
+        return names;
+    }
+
     public async Task<List<SteamGame>> SearchSteamStoreGamesAsync(string query, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -130,7 +151,7 @@ public sealed class SteamService
         string? apiKey,
         CancellationToken ct = default)
     {
-        var globalPercentagesTask = TryGetGlobalPercentagesAsync(appId, ct);
+        var globalPercentagesTask = GetGlobalPercentagesAsync(appId, ct);
 
         if (!string.IsNullOrWhiteSpace(apiKey))
         {
@@ -183,7 +204,8 @@ public sealed class SteamService
             await globalPercentagesTask.ConfigureAwait(false));
     }
 
-    private async Task<IReadOnlyDictionary<string, double>> TryGetGlobalPercentagesAsync(int appId, CancellationToken ct)
+    /// <summary>Share of players with each achievement. Empty if Steam does not answer.</summary>
+    public async Task<IReadOnlyDictionary<string, double>> GetGlobalPercentagesAsync(int appId, CancellationToken ct)
     {
         try
         {

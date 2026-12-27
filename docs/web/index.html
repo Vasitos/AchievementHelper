@@ -28,6 +28,7 @@
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v5m0 8v5M3 12h5m8 0h5M6 6l3 3m6 6 3 3m0-12-3 3m-6 6-3 3"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-cup" viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 0 1-10 0zm0 2H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 15v5m-4 0h8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zm2.500 0V8a3.500 3.500 0 0 1 7 0v3"/></symbol>
 </svg>
 
@@ -58,6 +59,7 @@
     <h2>Ayuda</h2>
     <ul>
       <li><a href="#empezar">Primeros pasos</a></li>
+      <li><a href="#api-key">Obtener la API key</a></li>
       <li><a href="#descargas">Instalador o portable</a></li>
       <li><a href="#aviso">El aviso de Windows</a></li>
       <li><a href="#claves">Dónde quedan tus claves</a></li>
@@ -188,10 +190,58 @@ al jefe sin usar pociones.</pre>
       <article id="empezar" class="text">
         <h2>Primeros pasos</h2>
         <ol>
-          <li>En Steam, pon en Público tu perfil y los detalles de juegos.</li>
-          <li>Abre la app, pulsa «Configurar Cuenta Steam» y pega la URL de tu perfil.</li>
+          <li>Abre la app y elige tu cuenta de Steam. Si no aparece, pulsa «Configurar Cuenta Steam» y pega la URL de tu perfil.</li>
+          <li>Si tus juegos no cargan, añade una <a href="#api-key">API key de Steam</a>.</li>
           <li>Elige un juego y selecciona un logro para ver su guía.</li>
         </ol>
+      </article>
+      <article id="api-key" class="key">
+        <div class="copy">
+          <h2>Cómo obtener tu API key de Steam</h2>
+          <p>La necesitas si la app no puede cargar tus juegos. Es gratis y se saca una sola vez.</p>
+        </div>
+        <ol class="demo" data-demo>
+          <li>
+            <div class="say"><h3>Entra con tu cuenta</h3><p>Abre la página de claves de Steam e inicia sesión. Comprueba que la dirección empieza por steamcommunity.com.</p></div>
+            <div class="web"><p class="url"><svg aria-hidden="true"><use href="#i-lock"/></svg>steamcommunity.com/dev/apikey</p>
+              <b>Iniciar sesión</b>
+              <p class="field"><small>Nombre de cuenta</small><span class="fill">tu_cuenta</span></p>
+              <p class="field"><small>Contraseña</small><span class="fill">••••••••••</span></p>
+              <p class="btn hit">Iniciar sesión</p></div>
+          </li>
+          <li>
+            <div class="say"><h3>Escribe un nombre de dominio</h3><p>Steam lo pide aunque no tengas web. Escribe localhost, acepta los términos y pulsa «Registrar».</p></div>
+            <div class="web"><p class="url"><svg aria-hidden="true"><use href="#i-lock"/></svg>steamcommunity.com/dev/apikey</p>
+              <b>Registrar una clave de API web</b>
+              <p class="field"><small>Nombre de dominio</small><span class="fill">localhost</span></p>
+              <p class="check"><svg aria-hidden="true"><use href="#i-check"/></svg><span>Acepto los términos de uso</span></p>
+              <p class="btn hit">Registrar</p></div>
+          </li>
+          <li>
+            <div class="say"><h3>Confirma en tu móvil</h3><p>Si usas la app de Steam en el móvil, puede pedirte que confirmes la clave ahí.</p></div>
+            <div class="web phone"><p class="url">Steam</p>
+              <b>¿Crear una clave de API?</b>
+              <small>Confirma solo si la acabas de pedir tú.</small>
+              <p class="btn hit">Confirmar</p></div>
+          </li>
+          <li>
+            <div class="say"><h3>Copia la clave y pégala en la app</h3><p>En la app, pulsa «Configurar Cuenta Steam», pega la clave y pulsa «Conectar y cargar juegos».</p></div>
+            <div class="web"><p class="url">Achievement Helper</p>
+              <b>Configurar Cuenta Steam</b>
+              <p class="field"><small>Steam Web API Key (Opcional)</small><span class="fill">••••••••••••••••••••••••••••••••</span></p>
+              <p class="btn hit">Conectar y cargar juegos</p></div>
+          </li>
+        </ol>
+        <div class="steps" data-steps hidden>
+          <button type="button" data-prev>Anterior</button>
+          <span role="status" data-at></span>
+          <button type="button" data-next>Siguiente</button>
+        </div>
+        <div class="notes">
+          <p><a class="alt" href="https://steamcommunity.com/dev/apikey" target="_blank" rel="noopener">Abrir la página de claves de Steam</a></p>
+          <p>Los dibujos son un ejemplo: la página de Steam puede verse distinta. Steam puede no dar claves a cuentas que aún no han gastado 5 USD en la tienda.</p>
+          <p>No compartas la clave con nadie. La app la guarda cifrada en tu PC.</p>
+        </div>
       </article>
       <article id="descargas" class="text">
         <h2>Instalador o portable</h2>

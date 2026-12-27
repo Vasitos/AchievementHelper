@@ -113,24 +113,25 @@
                                     <KeyBinding Gesture="Enter" Command="{Binding ConnectAndLoadGamesCommand}" />
                                 </TextBox.KeyBindings>
                             </TextBox>
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Tu perfil y 'Detalles de juegos' deben estar en Público en Steam." />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Si tu perfil es privado, la app usa los datos que Steam guarda en este PC." />
                         </StackPanel>
 
                         <StackPanel Classes="second" Spacing="5">
                             <DockPanel>
-                                <Button Content="Obtener API Key"
+                                <Button Content="Cómo obtenerla"
                                         DockPanel.Dock="Right"
                                         ctrl:Icon.Data="{StaticResource IconExternal}"
                                         Theme="{StaticResource LinkButtonTheme}"
                                         Command="{Binding OpenUrlCommand}"
-                                        CommandParameter="https://steamcommunity.com/dev/apikey" />
+                                        ToolTip.Tip="Abrir la guía paso a paso en la web"
+                                        CommandParameter="https://vasitos.github.io/AchievementHelper/#api-key" />
                                 <TextBlock Classes="label" Text="Steam Web API Key (Opcional)" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                             <TextBox Text="{Binding SteamApiKey}"
                                      AutomationProperties.Name="Steam Web API Key"
                                      PasswordChar="●"
                                      RevealPassword="{Binding ShowApiKeys}"
-                                     PlaceholderText="Opcional: necesaria para ver tu biblioteca completa">
+                                     PlaceholderText="Opcional: para ver tu biblioteca completa">
                                 <TextBox.InnerRightContent>
                                     <ToggleButton Classes="icon"
                                                   ctrl:Icon.Data="{StaticResource IconEye}"
@@ -140,7 +141,7 @@
                                                   ToolTip.Tip="Mostrar u ocultar claves API" />
                                 </TextBox.InnerRightContent>
                             </TextBox>
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Con ella se carga tu biblioteca. Sin ella puedes buscar juegos por nombre y ver los logros de muchos de ellos." />
+                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="Con ella se carga tu biblioteca completa. Sin ella, la app usa los juegos que ya has jugado en este PC." />
                         </StackPanel>
 
                         <Button Classes="connect"
@@ -245,6 +246,13 @@
                         AutomationProperties.Name="Cerrar aviso"
                         ToolTip.Tip="Cerrar aviso"
                         Command="{Binding DismissErrorCommand}" />
+                <Button DockPanel.Dock="Right" Margin="12,0"
+                        Content="Cómo obtener una API Key"
+                        ctrl:Icon.Data="{StaticResource IconExternal}"
+                        Theme="{StaticResource SecondaryButtonTheme}"
+                        IsVisible="{Binding NeedsApiKey}"
+                        Command="{Binding OpenUrlCommand}"
+                        CommandParameter="https://vasitos.github.io/AchievementHelper/#api-key" />
                 <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" VerticalAlignment="Center"
                            AutomationProperties.LiveSetting="Assertive" />
             </DockPanel>

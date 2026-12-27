@@ -174,6 +174,35 @@ public static class SteamApiParser
         return result;
     }
 
+    public static List<SteamGame> ParseStoreItemsJson(string? json)
+    {
+        var result = new List<SteamGame>();
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("response", out var response) ||
+                !response.TryGetProperty("store_items", out var items) || items.ValueKind != JsonValueKind.Array)
+                return result;
+
+            foreach (var item in items.EnumerateArray())
+            {
+                // Steam answers success 15 and an empty name for tools and removed games.
+                if (item.TryGetProperty("appid", out var idEl) && idEl.TryGetInt32(out int appId) && appId > 0 &&
+                    item.TryGetProperty("name", out var nameEl) && nameEl.GetString() is { } name && !string.IsNullOrWhiteSpace(name))
+                    result.Add(new SteamGame { AppId = appId, Name = name.Trim() });
+            }
+        }
+        catch (JsonException)
+        {
+            // Names are optional: installed games keep the one in their manifest.
+        }
+
+        return result;
+    }
+
     public static SteamGame? ParseAppDetailsGame(string json, int appId)
     {
         if (string.IsNullOrWhiteSpace(json))

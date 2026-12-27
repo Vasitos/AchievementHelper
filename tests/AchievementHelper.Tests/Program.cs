@@ -523,6 +523,46 @@ RunTest("LocalSteamLibraryService finds the Steam accounts of this computer", ()
     Assert(LocalSteamLibraryService.ParseLoginUsersVdf("\"users\" { \"76561198000000001\" { \"PersonaName\"").Count == 0, "A cut file must not fail");
 }));
 
+RunTest("LocalSteamLibraryService reads played games from localconfig.vdf", () =>
+{
+    var playtimes = LocalSteamLibraryService.ParsePlaytimes("""
+    "UserLocalConfigStore"
+    {
+      "friends" { "1" { "name" "a } \" { b" "Playtime" "9" } }
+      "Software" { "Valve" { "Steam" {
+        "apps"
+        {
+          "620" { "LastPlayed" "1" "cloud" { "used_files" "3" } "Playtime" "966" }
+          "70" { "Playtime" "0" }
+          "400" { "LastPlayed" "1" }
+          "99999999999" { "Playtime" "5" }
+        }
+      } } }
+      "apps" { "10" { "Playtime" "7" } }
+    }
+    """);
+    Assert(playtimes.Count == 2 && playtimes[620] == 966 && playtimes[70] == 0, "Unexpected playtimes");
+    Assert(LocalSteamLibraryService.ParsePlaytimes("} } \"apps\" { \"620").Count == 0, "A damaged file must not fail");
+});
+
+RunTest("SteamStatsFileParser reads achievements and rejects damaged files", () =>
+{
+    var items = SteamStatsFileParser.ParseAchievements(SteamFiles.Schema(), SteamFiles.UserStats(), 620);
+    Assert(items.Count == 3 && items.Count(i => i.IsUnlocked) == 1, "Unexpected achievements");
+    var (first, secret, last) = (items[0], items[1], items[2]);
+    Assert(first is { ApiName: "ACH_0", DisplayName: "Primero", DisplayNameEnglish: "First", Description: "Haz algo", IsUnlocked: false, IsHidden: false }, "Languages failed");
+    Assert(first.IconUrl.EndsWith("/apps/620/a.jpg"), "Icon failed");
+    Assert(secret is { IsHidden: true, IsUnlocked: false, Description: "" }, "A locked secret must not show its text");
+    Assert(last is { DisplayName: "Plain", IsUnlocked: true } && last.UnlockTime!.Value.ToUnixTimeSeconds() == 1700000000, "The last bit or the unlock time failed");
+
+    foreach (var broken in new[] { SteamFiles.Schema()[..40], Array.Empty<byte>(), new byte[] { 5, 0 }, new byte[4000] })
+    {
+        try { SteamStatsFileParser.ParseAchievements(broken, SteamFiles.UserStats(), 620); }
+        catch (InvalidDataException) { continue; }
+        throw new Exception("A damaged file must throw InvalidDataException");
+    }
+});
+
 RunTest("RemoteImage only loads http and https addresses", () =>
 {
     Assert(RemoteImage.IsSupportedUrl("https://example.com/a.png"), "https failed");
@@ -609,6 +649,89 @@ RunTest("MainWindow connects with a detected account and keeps the API key", () 
     var saved = settings.LoadSettingsAsync().GetAwaiter().GetResult();
     Assert(viewModel.ResolvedSteamId64 == "76561198000000001" && saved.SteamProfileInput == "76561198000000001", "The account was not connected");
     Assert(viewModel.SteamApiKey == "KEY" && saved.SteamApiKey == "KEY", "The API key must be kept");
+    window.Close();
+}));
+
+RunTest("MainViewModel uses the Steam files of this computer when Steam gives nothing", () => InTempDirectory(dir =>
+{
+    var root = Path.Combine(dir, "Steam");
+    void Write(string path, byte[] content)
+    {
+        var file = Path.Combine(root, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, content);
+    }
+    byte[] Text(string text) => System.Text.Encoding.UTF8.GetBytes(text);
+
+    Write("steamapps/appmanifest_620.acf", Text("\"AppState\" { \"appid\" \"620\" \"name\" \"Portal 2\" }"));
+    Write("steamapps/appmanifest_228980.acf", Text("\"AppState\" { \"appid\" \"228980\" \"name\" \"Steamworks Common Redistributables\" }"));
+    Write("userdata/39734273/config/localconfig.vdf", Text("\"Steam\" { \"apps\" { \"620\" { \"Playtime\" \"90\" } } }"));
+    Write("appcache/stats/UserGameStatsSchema_620.bin", SteamFiles.Schema());
+    Write("appcache/stats/UserGameStats_39734273_620.bin", SteamFiles.UserStats());
+
+    Write("appcache/stats/UserGameStats_39734273_400.bin", SteamFiles.UserStats());
+    var played = LocalSteamLibraryService.GetPlayedGames(new LinuxSteamLocator(dir, dir), "76561198000000001").Select(g => g.AppId);
+    Assert(played.Order().SequenceEqual(new[] { 400, 620, 228980 }), "Games with achievements but no playtime must be listed");
+
+    var steam = new SteamService();
+    steam.Http.Timeout = TimeSpan.FromMilliseconds(1); // Every request fails, as without a connection.
+    var desktop = new FakeDesktop();
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), steam, new LinuxSteamLocator(dir, dir), desktop);
+    void Wait(Func<bool> busy)
+    {
+        for (int i = 0; i < 500 && busy(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+    }
+
+    viewModel.SteamProfileInput = "76561198000000001";
+    viewModel.ConnectAndLoadGamesCommand.Execute(null);
+    Wait(() => viewModel.IsBusyGames);
+    Assert(viewModel.DisplayedGames.Count == 1 && viewModel.DisplayedGames[0] is { Name: "Portal 2", PlaytimeMinutes: 90, IsInstalled: true }, "The local library was not used");
+    Assert(!viewModel.HasError && !viewModel.IsSettingsExpanded, "Local data is not an error");
+
+    viewModel.SelectedGame = viewModel.DisplayedGames[0];
+    Wait(() => viewModel.IsBusyAchievements);
+    Assert(viewModel.TotalCount == 3 && viewModel.UnlockedCount == 1 && !viewModel.HasError, "The local achievements were not used");
+
+    // Another account has no files here, so it must not get this one's games.
+    viewModel.SteamProfileInput = "76561198000000002";
+    viewModel.ConnectAndLoadGamesCommand.Execute(null);
+    Wait(() => viewModel.IsBusyGames);
+    Assert(viewModel.HasError, "Without any data the user must see an error");
+}));
+
+RunTest("MainWindow offers the API key guide only when a key would help", () => InTempDirectory(dir =>
+{
+    var steam = new SteamService(new EmptySteam());
+    var desktop = new FakeDesktop();
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), steam, new LinuxSteamLocator(dir, dir), desktop);
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    Dispatcher.UIThread.RunJobs();
+    Button Guide() => window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Cómo obtener una API Key");
+    void Connect(string key)
+    {
+        viewModel.SteamApiKey = key;
+        viewModel.SteamProfileInput = "76561198000000001";
+        viewModel.ConnectAndLoadGamesCommand.Execute(null);
+        for (int i = 0; i < 500 && viewModel.IsBusyGames; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    Connect("");
+    Assert(viewModel.IsSettingsExpanded && Guide().IsEffectivelyVisible, "The guide is not offered");
+    Guide().Command!.Execute(Guide().CommandParameter);
+    Assert(desktop.Opened.SequenceEqual(new[] { "https://vasitos.github.io/AchievementHelper/#api-key" }), "The guide must open the website");
+    Connect("KEY");
+    Assert(!Guide().IsEffectivelyVisible, "With a key the guide is not needed");
     window.Close();
 }));
 
@@ -701,6 +824,43 @@ static void InTempDirectory(Action<string> test)
     var dir = Directory.CreateTempSubdirectory("achievement-helper-tests-").FullName;
     try { test(dir); }
     finally { Directory.Delete(dir, recursive: true); }
+}
+
+/// <summary>Small copies of the binary files that the Steam client writes in appcache/stats.</summary>
+static class SteamFiles
+{
+    private static byte[] Entry(byte type, string key, params byte[][] value) =>
+        [type, .. System.Text.Encoding.UTF8.GetBytes(key), 0, .. value.SelectMany(v => v)];
+    private static byte[] Node(string key, params byte[][] children) => Entry(0, key, [.. children, [8]]);
+    private static byte[] Text(string key, string value) => Entry(1, key, System.Text.Encoding.UTF8.GetBytes(value + "\0"));
+    private static byte[] Number(string key, int value) => Entry(2, key, BitConverter.GetBytes(value));
+
+    public static byte[] Schema() =>
+    [
+        .. Node("620",
+            Text("gamename", "Portal 2"),
+            Node("stats",
+                Node("1", Text("type", "INT"), Text("name", "kills")),
+                Node("2", Text("type", "ACHIEVEMENTS"), Node("bits",
+                    Node("0", Text("name", "ACH_0"), Node("display",
+                        Node("name", Text("english", "First"), Text("spanish", "Primero")),
+                        Node("desc", Text("english", "Do it"), Text("spanish", "Haz algo")),
+                        Number("hidden", 0), Text("icon", "a.jpg"), Text("icon_gray", "b.jpg"))),
+                    Node("1", Text("name", "ACH_1"), Node("display",
+                        Node("name", Text("english", "Secret")), Node("desc", Text("english", "Spoiler")), Text("hidden", "1"))),
+                    Node("31", Text("name", "ACH_31"), Node("display", Text("name", "Plain"), Text("desc", "Text"))))))),
+        8
+    ];
+
+    public static byte[] UserStats() =>
+        [.. Node("cache", Number("crc", 1), Node("2", Number("data", int.MinValue), Node("AchievementTimes", Number("31", 1700000000)))), 8];
+}
+
+/// <summary>Steam's answer without a key: a page instead of the library.</summary>
+sealed class EmptySteam : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage { Content = new StringContent("<!DOCTYPE html><html></html>") });
 }
 
 sealed class FakeKeyring : IKeyring

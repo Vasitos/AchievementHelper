@@ -63,6 +63,7 @@ public sealed class MainViewModel : ObservableObject
 
     private string _statusMessage = "Configura tu perfil de Steam para comenzar.";
     private string? _errorMessage;
+    private bool _needsApiKey;
     private bool _isShowingStoreResults;
     private bool _onlyInstalledGamesFilter;
     private bool _isAlwaysOnTop;
@@ -587,9 +588,17 @@ public sealed class MainViewModel : ObservableObject
         get => _errorMessage;
         set
         {
+            NeedsApiKey = false;
             if (SetProperty(ref _errorMessage, value))
                 OnPropertyChanged(nameof(HasError));
         }
+    }
+
+    /// <summary>The current error would be solved with an API key, so the banner offers the guide to get one.</summary>
+    public bool NeedsApiKey
+    {
+        get => _needsApiKey;
+        private set => SetProperty(ref _needsApiKey, value);
     }
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
@@ -657,7 +666,7 @@ public sealed class MainViewModel : ObservableObject
             await _settingsService.SaveSettingsAsync(BuildCurrentSettings());
 
             _installedAppIds = LocalSteamLibraryService.GetInstalledAppIds(_steamLocator, out _);
-            var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            var (games, isLocal) = await LoadGamesAsync(steamId);
             MarkInstalledGames(games);
             _userLibraryGames = games;
             if (games.Count > 0)
@@ -669,10 +678,19 @@ public sealed class MainViewModel : ObservableObject
 
             // Without games the user still needs the settings: the API key or another account.
             IsSettingsExpanded = _userLibraryGames.Count == 0;
-            StatusMessage = _userLibraryGames.Count > 0
+            var hasKey = !string.IsNullOrWhiteSpace(SteamApiKey);
+            if (_userLibraryGames.Count == 0 && !hasKey)
+            {
+                ErrorMessage = "No se pudo cargar tu biblioteca: Steam no la entrega sin una API Key y en este PC no hay datos de esa cuenta.";
+                NeedsApiKey = true;
+            }
+
+            StatusMessage = isLocal
+                ? $"Conectado ({steamId}). {_userLibraryGames.Count} juegos leídos de Steam en este PC.{(hasKey ? "" : " Con una API Key verás también los que no has jugado.")}"
+                : _userLibraryGames.Count > 0
                 ? $"Conectado ({steamId}). {_userLibraryGames.Count} juegos encontrados en tu biblioteca."
-                : string.IsNullOrWhiteSpace(SteamApiKey)
-                ? $"Conectado ({steamId}). Steam solo entrega tu biblioteca con una API Key: añádela arriba o busca un juego por nombre."
+                : !hasKey
+                ? $"Conectado ({steamId}). Añade una API Key o busca un juego por nombre."
                 : $"Conectado ({steamId}). Tu lista de juegos está vacía o en privado; usa el buscador de arriba para buscar cualquier juego por nombre o AppID.";
         }
         catch (Exception ex)
@@ -683,6 +701,58 @@ public sealed class MainViewModel : ObservableObject
         finally
         {
             IsBusyGames = false;
+        }
+    }
+
+    /// <summary>Asks Steam first. Without an answer, uses what the Steam client keeps on this computer.</summary>
+    private async Task<(List<SteamGame> Games, bool IsLocal)> LoadGamesAsync(string steamId)
+    {
+        try
+        {
+            var games = await _steamService.GetUserGamesAsync(steamId, SteamApiKey);
+            if (games.Count > 0)
+                return (games, false);
+        }
+        catch
+        {
+            var games = await LoadLocalGamesAsync(steamId);
+            if (games.Count == 0)
+                throw;
+            return (games, true);
+        }
+
+        var local = await LoadLocalGamesAsync(steamId);
+        return (local, local.Count > 0);
+    }
+
+    private async Task<List<SteamGame>> LoadLocalGamesAsync(string steamId)
+    {
+        var played = await Task.Run(() => LocalSteamLibraryService.GetPlayedGames(_steamLocator, steamId));
+        var names = await _steamService.GetStoreNamesAsync(played.Select(g => g.AppId));
+        return played
+            // Steam's own tools are installed but never played, and they are not in the store.
+            .Where(g => names.ContainsKey(g.AppId) || (g.Name.Length > 0 && g.PlaytimeMinutes > 0))
+            .Select(g => new SteamGame { AppId = g.AppId, Name = names.GetValueOrDefault(g.AppId, g.Name), PlaytimeMinutes = g.PlaytimeMinutes })
+            .ToList();
+    }
+
+    private async Task<(List<AchievementItem> Items, bool IsLocal)> LoadAchievementsAsync(int appId, CancellationToken ct)
+    {
+        try
+        {
+            return (await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, appId, SteamApiKey, ct), false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            var steamId = ResolvedSteamId64;
+            var items = await Task.Run(() => LocalSteamLibraryService.GetAchievements(_steamLocator, steamId, appId), ct);
+            if (items.Count == 0)
+                throw;
+
+            var percentages = await _steamService.GetGlobalPercentagesAsync(appId, ct);
+            foreach (var item in items)
+                item.GlobalUnlockPercent = percentages.TryGetValue(item.ApiName, out var percent) ? percent : null;
+            return (items, true);
         }
     }
 
@@ -774,7 +844,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            var items = await _steamService.GetGameAchievementsAsync(ResolvedSteamId64, game.AppId, SteamApiKey, ct);
+            var (items, isLocal) = await LoadAchievementsAsync(game.AppId, ct);
             if (ct.IsCancellationRequested) return;
 
             // Attach locally cached guides and user pins/tags
@@ -809,6 +879,8 @@ public sealed class MainViewModel : ObservableObject
             StatusMessage = MissingCount > 0
                 ? $"{game.Name}: {UnlockedCount} completados, te faltan {MissingCount} logros."
                 : $"¡Felicidades! Tienes el 100% de los logros de {game.Name} ({UnlockedCount}/{TotalCount}).";
+            if (isLocal)
+                StatusMessage += " Datos de Steam en este PC.";
         }
         catch (OperationCanceledException)
         {
@@ -820,6 +892,7 @@ public sealed class MainViewModel : ObservableObject
             NotifyAchievementSummaryChanged();
             ApplyAchievementFilterAndSort();
             ErrorMessage = ex.Message;
+            NeedsApiKey = ex is SteamDataException && string.IsNullOrWhiteSpace(SteamApiKey);
             StatusMessage = $"No se pudieron cargar los logros de {game.Name}.";
         }
         finally

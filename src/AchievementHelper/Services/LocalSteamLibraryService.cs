@@ -7,8 +7,8 @@ using AchievementHelper.Services.Platform;
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Detects the Steam accounts and installed games of this computer by reading loginusers.vdf,
-/// libraryfolders.vdf and appmanifest_*.acf.
+/// Reads what the Steam client keeps on this computer: accounts, played and installed games, and achievements.
+/// It needs neither an API key nor a public profile.
 /// </summary>
 public static partial class LocalSteamLibraryService
 {
@@ -30,6 +30,9 @@ public static partial class LocalSteamLibraryService
 
     [GeneratedRegex(@"\\(.)")]
     private static partial Regex EscapeRegex();
+
+    [GeneratedRegex(@"""(?<text>(?:[^""\\]|\\.)*)""|[{}]")]
+    private static partial Regex VdfTokenRegex();
 
     /// <summary>Accounts that have signed in on this computer, the most recent first.</summary>
     public static List<SteamAccount> GetAccounts(ISteamLocator locator)
@@ -75,6 +78,118 @@ public static partial class LocalSteamLibraryService
 
         return accounts;
     }
+
+    /// <summary>
+    /// Games the account has played, installed or has achievements for here. A game that is not installed has no name.
+    /// Empty when the account has never signed in on this computer.
+    /// </summary>
+    public static List<SteamGame> GetPlayedGames(ISteamLocator locator, string steamId64)
+    {
+        var playtimes = new Dictionary<int, int>();
+        foreach (var root in locator.FindSteamRoots())
+        {
+            try
+            {
+                var path = Path.Combine(root, "userdata", AccountId(steamId64), "config", "localconfig.vdf");
+                if (!File.Exists(path))
+                    continue;
+                foreach (var (appId, minutes) in ParsePlaytimes(File.ReadAllText(path)))
+                    playtimes[appId] = Math.Max(minutes, playtimes.GetValueOrDefault(appId));
+
+                // Some games of the account have achievements here but no playtime.
+                var stats = Path.Combine(root, "appcache", "stats");
+                if (!Directory.Exists(stats))
+                    continue;
+                foreach (var file in Directory.EnumerateFiles(stats, $"UserGameStats_{AccountId(steamId64)}_*.bin"))
+                {
+                    if (int.TryParse(Path.GetFileNameWithoutExtension(file).Split('_')[^1], NumberStyles.None, CultureInfo.InvariantCulture, out int appId))
+                        playtimes.TryAdd(appId, 0);
+                }
+            }
+            catch
+            {
+                // An unreadable file is the same as no file.
+            }
+        }
+
+        if (playtimes.Count == 0)
+            return new List<SteamGame>();
+
+        var installed = GetInstalledAppIds(locator, out var names);
+        foreach (var appId in installed)
+            playtimes.TryAdd(appId, 0);
+        return playtimes
+            .Select(p => new SteamGame { AppId = p.Key, Name = names.GetValueOrDefault(p.Key, string.Empty), PlaytimeMinutes = p.Value })
+            .ToList();
+    }
+
+    /// <summary>Reads the minutes played from Software/Valve/Steam/apps/{appId}/Playtime.</summary>
+    public static Dictionary<int, int> ParsePlaytimes(string localConfigVdf)
+    {
+        var playtimes = new Dictionary<int, int>();
+        var path = new List<string>();
+        string? key = null;
+        foreach (Match token in VdfTokenRegex().Matches(localConfigVdf))
+        {
+            if (token.Value == "{")
+            {
+                path.Add(key ?? string.Empty);
+                key = null;
+            }
+            else if (token.Value == "}")
+            {
+                if (path.Count > 0)
+                    path.RemoveAt(path.Count - 1);
+                key = null;
+            }
+            else if (key is null)
+            {
+                key = token.Groups["text"].Value;
+            }
+            else
+            {
+                if (path is [.., var steam, var apps, var id] &&
+                    key.Equals("Playtime", StringComparison.OrdinalIgnoreCase) &&
+                    apps.Equals("apps", StringComparison.OrdinalIgnoreCase) &&
+                    steam.Equals("Steam", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out int appId) && appId > 0 &&
+                    int.TryParse(token.Groups["text"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int minutes))
+                    playtimes[appId] = minutes;
+                key = null;
+            }
+        }
+
+        return playtimes;
+    }
+
+    /// <summary>Achievements of a game as the Steam client last saw them. Empty if it has no data for that account and game.</summary>
+    public static List<AchievementItem> GetAchievements(ISteamLocator locator, string steamId64, int appId)
+    {
+        foreach (var root in locator.FindSteamRoots())
+        {
+            try
+            {
+                var folder = Path.Combine(root, "appcache", "stats");
+                var schema = Path.Combine(folder, $"UserGameStatsSchema_{appId}.bin");
+                var userStats = Path.Combine(folder, $"UserGameStats_{AccountId(steamId64)}_{appId}.bin");
+                if (!File.Exists(schema) || !File.Exists(userStats))
+                    continue;
+                var items = SteamStatsFileParser.ParseAchievements(File.ReadAllBytes(schema), File.ReadAllBytes(userStats), appId);
+                if (items.Count > 0)
+                    return items;
+            }
+            catch
+            {
+                // Undocumented files: if they cannot be read, the caller keeps Steam's own error.
+            }
+        }
+
+        return new List<AchievementItem>();
+    }
+
+    /// <summary>Steam names its local folders with the lower 32 bits of the SteamID64.</summary>
+    private static string AccountId(string steamId64) =>
+        ((uint)ulong.Parse(steamId64, NumberStyles.None, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture);
 
     public static HashSet<int> GetInstalledAppIds(ISteamLocator locator, out Dictionary<int, string> installedNames)
     {
