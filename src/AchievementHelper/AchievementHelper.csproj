@@ -8,7 +8,7 @@
     <ApplicationTitle>Steam Achievement Helper</ApplicationTitle>
     <ApplicationIcon>Assets\app_icon.ico</ApplicationIcon>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <Version>1.1.0</Version>
+    <Version>0.0.0</Version>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 

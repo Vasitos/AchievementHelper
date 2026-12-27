@@ -324,6 +324,8 @@ RunTest("UpdateCheckerService detects newer GitHub release version", () =>
     var update = UpdateCheckerService.ParseLatestReleaseJson(json, "1.0.0");
     Assert(update is not null && update.LatestVersion == "v1.1.0", "Update detection failed");
     Assert(UpdateCheckerService.ParseLatestReleaseJson(json, "1.1.0") is null, "Same version should not trigger update");
+    var built = typeof(UpdateCheckerService).Assembly.GetName().Version!;
+    Assert(Version.Parse(UpdateCheckerService.CurrentVersion) == new Version(built.Major, built.Minor, built.Build), "CurrentVersion must match the built version");
 });
 
 RunTest("MarkdownRenderer tokenizes bold, italic, and code cleanly", () =>
