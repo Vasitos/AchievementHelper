@@ -763,6 +763,36 @@ RunTest("MainWindow opens a game from the home shelf and goes back", () => InTem
     window.Close();
 }));
 
+RunTest("MainWindow hides the game list and gives it back its width", () => InTempDirectory(dir =>
+{
+    var viewModel = new MainViewModel(new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))), new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var window = new MainWindow();
+    window.Show();
+    window.DataContext = viewModel;
+    Dispatcher.UIThread.RunJobs();
+
+    var panel = window.FindControl<Border>("GamesPanel")!;
+    var column = window.FindControl<Grid>("Workspace")!.ColumnDefinitions[0];
+    var width = column.ActualWidth;
+    var toggle = window.GetVisualDescendants().OfType<Button>()
+        .First(b => ControlAutomationPeer.CreatePeerForElement(b).GetName() == "Mostrar u ocultar la lista de juegos");
+
+    toggle.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!panel.IsVisible && column.ActualWidth == 0, "The hidden list must leave no gap");
+
+    // Going through Mini mode must neither open the list nor lose its width.
+    viewModel.IsCompactMode = true;
+    viewModel.IsCompactMode = false;
+    Dispatcher.UIThread.RunJobs();
+    Assert(!panel.IsVisible, "Mini mode must not open the list");
+
+    toggle.Command!.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(panel.IsVisible && width > 0 && column.ActualWidth == width, "The list must come back with its width");
+    window.Close();
+}));
+
 RunTest("MainWindow shows games, achievements and the guide", () => InTempDirectory(dir =>
 {
     var desktop = new FakeDesktop();

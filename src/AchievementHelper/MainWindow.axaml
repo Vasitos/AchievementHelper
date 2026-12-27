@@ -23,11 +23,19 @@
                     <Image Source="/Assets/app_icon.png" Width="32" Height="32" RenderOptions.BitmapInterpolationMode="HighQuality" />
                     <TextBlock Classes="heading brand" Text="Achievement Helper" VerticalAlignment="Center" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="nav" Content="Biblioteca"
-                        HorizontalAlignment="Left"
-                        ToolTip.Tip="Volver al inicio de tu biblioteca"
-                        Theme="{StaticResource LinkButtonTheme}"
-                        Command="{Binding ShowHomeCommand}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button Classes="icon"
+                            ctrl:Icon.Data="{StaticResource IconSidebar}"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            IsVisible="{Binding !IsCompactMode}"
+                            AutomationProperties.Name="Mostrar u ocultar la lista de juegos"
+                            ToolTip.Tip="Mostrar u ocultar la lista de juegos"
+                            Command="{Binding ToggleGamesPanelCommand}" />
+                    <Button Classes="nav" Content="Biblioteca"
+                            ToolTip.Tip="Volver al inicio de tu biblioteca"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            Command="{Binding ShowHomeCommand}" />
+                </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Button Classes="update" IsVisible="{Binding HasAvailableUpdate}"
@@ -261,13 +269,13 @@
         <!-- Row 3: Game list and game page -->
         <Grid x:Name="Workspace" Grid.Row="3" Background="{StaticResource PageBrush}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="290" MinWidth="230" MaxWidth="350" />
+                <ColumnDefinition Width="250" MinWidth="230" MaxWidth="350" />
                 <ColumnDefinition Width="*" MinWidth="640" />
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: Games -->
             <Border x:Name="GamesPanel" Grid.Column="0" Classes="panel" Background="{StaticResource SideBrush}"
-                    IsVisible="{Binding !IsCompactMode}">
+                    IsVisible="{Binding IsGamesPanelVisible}">
                 <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
                     <DockPanel Grid.Row="0" Margin="0,0,0,8" MinHeight="24">
                         <Button Content="Mi biblioteca"
@@ -326,15 +334,14 @@
                         </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="m:SteamGame">
-                                <Grid ColumnDefinitions="60,*,Auto,Auto" ColumnSpacing="8" Background="Transparent"
+                                <Grid ColumnDefinitions="60,*,Auto" ColumnSpacing="8" Background="Transparent"
                                       ToolTip.Tip="{Binding}">
                                     <Border Classes="picture" Height="28">
                                         <Image ctrl:RemoteImage.Url="{Binding HeaderImageUrl}" Stretch="UniformToFill" />
                                     </Border>
                                     <TextBlock Grid.Column="1" Classes="game" Classes.installed="{Binding IsInstalled}"
                                                Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Classes="caption" Text="{Binding PlaytimeFormatted}" VerticalAlignment="Center" />
-                                    <ctrl:Icon Grid.Column="3" Data="{StaticResource IconCheck}"
+                                    <ctrl:Icon Grid.Column="2" Data="{StaticResource IconCheck}"
                                                Foreground="{StaticResource SuccessBrush}"
                                                AutomationProperties.Name="Instalado en este PC"
                                                ToolTip.Tip="Instalado en este PC"
@@ -350,7 +357,7 @@
             <GridSplitter Grid.Column="0" HorizontalAlignment="Right"
                           Theme="{StaticResource DarkGridSplitterTheme}"
                           AutomationProperties.Name="Cambiar el ancho de la lista de juegos"
-                          IsVisible="{Binding !IsCompactMode}" />
+                          IsVisible="{Binding IsGamesPanelVisible}" />
 
             <!-- Home and game page -->
             <Grid Grid.Column="1" Container.Name="page" Container.Sizing="Width">
