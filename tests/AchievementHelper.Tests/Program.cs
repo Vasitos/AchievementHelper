@@ -334,6 +334,34 @@ RunTest("MarkdownRenderer tokenizes bold, italic, and code cleanly", () =>
     Assert(tokens.Any(t => t.Kind == "code" && t.Text == "Esc"), "Code token failed");
 });
 
+RunTest("SteamApiParser sanitizes unescaped ampersands in Steam Community XML", () =>
+{
+    const string gamesXml = """
+    <gamesList>
+      <games>
+        <game><appID>123</appID><name>Mages & Monsters</name><hoursOnRecord>2.0</hoursOnRecord></game>
+      </games>
+    </gamesList>
+    """;
+    var games = SteamApiParser.ParseOwnedGamesXml(gamesXml);
+    Assert(games.Count == 1 && games[0].Name == "Mages & Monsters", "Unescaped & in game XML failed");
+
+    const string achXml = """
+    <playerstats>
+      <privacyState>public</privacyState>
+      <achievements>
+        <achievement closed="0">
+          <apiname>ACH_1</apiname>
+          <name>Rock & Roll</name>
+          <description>Win & survive</description>
+        </achievement>
+      </achievements>
+    </playerstats>
+    """;
+    var achs = SteamApiParser.ParseAchievementsFromCommunityXml(achXml);
+    Assert(achs.Count == 1 && achs[0].DisplayName == "Rock & Roll", "Unescaped & in achievement XML failed");
+});
+
 Console.WriteLine();
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;

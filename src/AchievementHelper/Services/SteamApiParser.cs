@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using AchievementHelper.Models;
 
@@ -66,7 +67,7 @@ public static class SteamApiParser
         if (string.IsNullOrWhiteSpace(xml))
             return result;
 
-        var doc = XDocument.Parse(xml);
+        var doc = ParseXmlSanitized(xml);
         var error = doc.Root?.Element("error")?.Value;
         if (!string.IsNullOrWhiteSpace(error))
             throw new SteamDataException($"Steam devolvió un error al leer tu biblioteca: {error}");
@@ -326,7 +327,7 @@ public static class SteamApiParser
         if (string.IsNullOrWhiteSpace(statsXmlEs))
             throw new SteamDataException("Steam devolvió una respuesta vacía al consultar las estadísticas.");
 
-        var docEs = XDocument.Parse(statsXmlEs);
+        var docEs = ParseXmlSanitized(statsXmlEs);
         var root = docEs.Root;
         if (root is null)
             throw new SteamDataException("No se pudo leer el XML de logros de Steam.");
@@ -344,7 +345,7 @@ public static class SteamApiParser
         {
             try
             {
-                var docEn = XDocument.Parse(statsXmlEn);
+                var docEn = ParseXmlSanitized(statsXmlEn);
                 var achEnNodes = docEn.Root?.Element("achievements")?.Elements("achievement");
                 if (achEnNodes is not null)
                 {
@@ -470,6 +471,16 @@ public static class SteamApiParser
         }
 
         return $"Steam informó: {raw}";
+    }
+
+    public static XDocument ParseXmlSanitized(string xml)
+    {
+        // Valve's ?xml=1 endpoints occasionally emit unescaped '&' in game or achievement names.
+        var sanitized = Regex.Replace(
+            xml,
+            @"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)",
+            "&amp;");
+        return XDocument.Parse(sanitized);
     }
 
     private static string FirstNonEmpty(params string?[] candidates)

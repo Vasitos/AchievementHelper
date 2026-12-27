@@ -64,7 +64,7 @@ public static partial class SteamIdentityResolver
 
         try
         {
-            var doc = XDocument.Parse(xml);
+            var doc = SteamApiParser.ParseXmlSanitized(xml);
             var id = doc.Root?.Element("steamID64")?.Value.Trim();
             return !string.IsNullOrWhiteSpace(id) && SteamId64Regex().IsMatch(id) ? id : null;
         }
