@@ -317,7 +317,7 @@
                                         Command="{Binding SaveAiSettingsCommand}" />
                             </StackPanel>
                         </Grid>
-                        <TextBlock Classes="warning" Classes.success="{Binding IsAiConnected}"
+                        <TextBlock Classes.warning="{Binding !IsAiConnected}" Classes.success="{Binding IsAiConnected}"
                                    Margin="0,10,0,0" TextWrapping="Wrap"
                                    Text="{Binding AiStatus}"
                                    IsVisible="{Binding !!AiStatus.Length}"
