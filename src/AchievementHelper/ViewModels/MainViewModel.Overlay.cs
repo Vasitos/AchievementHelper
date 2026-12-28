@@ -412,6 +412,11 @@ public sealed partial class MainViewModel
     public bool HasOverlayGuideAchievement => OverlayGuideAchievement is not null;
     public bool HasNoOverlayPending => OverlayPendingAchievements.Count == 0;
 
+    /// <summary>Looks up a known game name for the given Steam AppId (used to match foreground window titles).</summary>
+    public string? FindGameName(int appId) =>
+        _userLibraryGames.FirstOrDefault(g => g.AppId == appId)?.Name
+        ?? DisplayedGames.FirstOrDefault(g => g.AppId == appId)?.Name;
+
     /// <summary>Changes the game when the one in front is another one. Does nothing when the user chose to pick the game by hand.</summary>
     public void OnActiveGameChanged(int appId)
     {

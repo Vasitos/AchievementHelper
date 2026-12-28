@@ -49,7 +49,7 @@ public sealed partial class App : Application
                 var viewModel = new MainViewModel(settings, steam, platform.SteamLocator, new AvaloniaDesktopInteraction(window), updater);
                 window.DataContext = viewModel;
                 // The overlays live as long as this window and its ViewModel.
-                var overlay = new OverlayWindow(viewModel, platform);
+                var overlay = new OverlayWindow(viewModel, platform, hotkeyHost: window);
                 var checklistOverlay = new ChecklistOverlayWindow(viewModel, platform);
                 window.Closed += (_, _) =>
                 {

@@ -1,8 +1,10 @@
+using System.Text;
+
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Tells which installed Steam game is being played: the one whose folder holds the program in front.
-/// It does not touch the disk or the processes; the caller gives it the path of the foreground program.
+/// Tells which installed Steam game is being played: either from the foreground executable path (Linux)
+/// or from Steam's running AppIds + foreground window title (Windows, avoiding OpenProcess).
 /// </summary>
 public sealed class ActiveGameTracker
 {
@@ -41,5 +43,82 @@ public sealed class ActiveGameTracker
         return ActiveAppId;
     }
 
+    /// <summary>
+    /// Determines the active game from Steam's running AppIds and the foreground window title.
+    /// If only one Steam game is running, it is selected directly; if multiple games are running,
+    /// the one whose name best matches the foreground window title wins.
+    /// </summary>
+    public int? UpdateFromRunningGames(
+        IReadOnlyList<(int AppId, string Name)> runningGames,
+        string? foregroundWindowTitle,
+        bool isOwnWindow)
+    {
+        if (isOwnWindow || runningGames.Count == 0)
+            return ActiveAppId;
+
+        if (runningGames.Count == 1)
+        {
+            ActiveAppId = runningGames[0].AppId;
+            return ActiveAppId;
+        }
+
+        if (string.IsNullOrWhiteSpace(foregroundWindowTitle))
+            return ActiveAppId;
+
+        var normalizedTitle = NormalizeTitle(foregroundWindowTitle);
+        if (normalizedTitle.Length == 0)
+            return ActiveAppId;
+
+        // Exact normalized title match first, then longest name contained in the window title (or vice versa).
+        int? bestAppId = null;
+        var bestScore = -1;
+        foreach (var (appId, name) in runningGames)
+        {
+            var normalizedName = NormalizeTitle(name);
+            if (normalizedName.Length == 0)
+                continue;
+
+            int score = -1;
+            if (string.Equals(normalizedTitle, normalizedName, StringComparison.Ordinal))
+                score = 10_000 + normalizedName.Length;
+            else if (normalizedTitle.Contains(normalizedName, StringComparison.Ordinal))
+                score = 1_000 + normalizedName.Length;
+            else if (normalizedTitle.Length >= 4 && normalizedName.Contains(normalizedTitle, StringComparison.Ordinal))
+                score = normalizedTitle.Length;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestAppId = appId;
+            }
+        }
+
+        if (bestAppId is int matched)
+            ActiveAppId = matched;
+
+        return ActiveAppId;
+    }
+
     private static string Normalize(string path) => path.Replace('\\', '/');
+
+    private static string NormalizeTitle(string text)
+    {
+        var sb = new StringBuilder(text.Length);
+        var lastWasSpace = true;
+        foreach (var ch in text)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(char.ToLowerInvariant(ch));
+                lastWasSpace = false;
+            }
+            else if (!lastWasSpace)
+            {
+                sb.Append(' ');
+                lastWasSpace = true;
+            }
+        }
+
+        return sb.ToString().Trim();
+    }
 }
