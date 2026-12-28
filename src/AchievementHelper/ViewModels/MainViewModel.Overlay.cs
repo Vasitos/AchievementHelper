@@ -31,6 +31,7 @@ public sealed partial class MainViewModel
     private bool _followActiveGame = true;
     private bool _showBorderlessOverlayHint = true;
     private bool _isBorderlessHintOpen;
+    private bool _enableOverlayHotkeys;
     private string? _overlayNotice;
     private string _toggleOverlayHotkeyInput = "Ctrl+Alt+O";
     private string _clickThroughHotkeyInput = "Ctrl+Alt+P";
@@ -268,6 +269,24 @@ public sealed partial class MainViewModel
     {
         get => _isBorderlessHintOpen;
         set => SetProperty(ref _isBorderlessHintOpen, value);
+    }
+
+    /// <summary>Opt-in global keyboard shortcuts. Off by default so the app never registers global hotkeys on startup.</summary>
+    public bool EnableOverlayHotkeys
+    {
+        get => _enableOverlayHotkeys;
+        set
+        {
+            if (!SetProperty(ref _enableOverlayHotkeys, value))
+                return;
+            if (!value)
+            {
+                SetCanClickThrough(false);
+                OverlayNotice = null;
+            }
+            SaveOverlaySettings(immediate: true);
+            OverlayHotkeysChanged?.Invoke();
+        }
     }
 
     public string? OverlayNotice
@@ -534,6 +553,7 @@ public sealed partial class MainViewModel
         _isOverlayFolded = settings.OverlayFolded;
         _followActiveGame = settings.FollowActiveGame;
         _showBorderlessOverlayHint = settings.ShowBorderlessOverlayHint;
+        _enableOverlayHotkeys = settings.EnableOverlayHotkeys;
         _toggleOverlayHotkeyInput = string.IsNullOrWhiteSpace(settings.ToggleOverlayHotkey) ? "Ctrl+Alt+O" : settings.ToggleOverlayHotkey;
         _clickThroughHotkeyInput = string.IsNullOrWhiteSpace(settings.ClickThroughHotkey) ? "Ctrl+Alt+P" : settings.ClickThroughHotkey;
         _overlayStore.ToggleOverlayHotkey = _toggleOverlayHotkeyInput;
@@ -548,7 +568,7 @@ public sealed partial class MainViewModel
         {
             nameof(OverlayMode), nameof(OverlayOpacity), nameof(OverlayOpacityPercentText),
             nameof(IsOverlayLocked), nameof(IsOverlayFolded), nameof(FollowActiveGame),
-            nameof(ShowBorderlessOverlayHint), nameof(IsOverlayModeAnchored), nameof(IsOverlayModePending),
+            nameof(ShowBorderlessOverlayHint), nameof(EnableOverlayHotkeys), nameof(IsOverlayModeAnchored), nameof(IsOverlayModePending),
             nameof(IsOverlayModeGuide), nameof(ToggleOverlayHotkey), nameof(ClickThroughHotkey),
             nameof(ToggleOverlayHotkeyInput), nameof(ClickThroughHotkeyInput),
             nameof(SeparateChecklistOverlay), nameof(ShowEmbeddedChecklistInOverlay),
@@ -573,6 +593,7 @@ public sealed partial class MainViewModel
         target.OverlayFolded = _isOverlayFolded;
         target.FollowActiveGame = _followActiveGame;
         target.ShowBorderlessOverlayHint = _showBorderlessOverlayHint;
+        target.EnableOverlayHotkeys = _enableOverlayHotkeys;
         target.SeparateChecklistOverlay = _separateChecklistOverlay;
         target.ChecklistOverlayX = _overlayStore.ChecklistOverlayX;
         target.ChecklistOverlayY = _overlayStore.ChecklistOverlayY;

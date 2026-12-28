@@ -48,20 +48,56 @@ public sealed partial class App : Application
                 var window = new MainWindow();
                 var viewModel = new MainViewModel(settings, steam, platform.SteamLocator, new AvaloniaDesktopInteraction(window), updater);
                 window.DataContext = viewModel;
-                // The overlays live as long as this window and its ViewModel.
-                var overlay = new OverlayWindow(viewModel, platform, hotkeyHost: window);
-                var checklistOverlay = new ChecklistOverlayWindow(viewModel, platform);
+                // Create overlay windows lazily on first use so cold startup touches zero overlay/Win32 APIs.
+                OverlayWindow? overlay = null;
+                ChecklistOverlayWindow? checklistOverlay = null;
+                void EnsureOverlay()
+                {
+                    overlay ??= new OverlayWindow(viewModel, platform, hotkeyHost: window);
+                }
+                void EnsureChecklistOverlay()
+                {
+                    checklistOverlay ??= new ChecklistOverlayWindow(viewModel, platform);
+                }
+                viewModel.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName is nameof(MainViewModel.IsOverlayVisible) && viewModel.IsOverlayVisible)
+                    {
+                        var createdNow = overlay is null;
+                        EnsureOverlay();
+                        if (createdNow)
+                        {
+                            // Replay visibility so the newly constructed window opens immediately.
+                            viewModel.IsOverlayVisible = false;
+                            viewModel.IsOverlayVisible = true;
+                        }
+                    }
+                    else if (e.PropertyName is nameof(MainViewModel.EnableOverlayHotkeys) && viewModel.EnableOverlayHotkeys)
+                    {
+                        EnsureOverlay();
+                    }
+                    else if (e.PropertyName is nameof(MainViewModel.IsChecklistOverlayVisible) && viewModel.IsChecklistOverlayVisible)
+                    {
+                        var createdNow = checklistOverlay is null;
+                        EnsureChecklistOverlay();
+                        if (createdNow)
+                        {
+                            viewModel.IsChecklistOverlayVisible = false;
+                            viewModel.IsChecklistOverlayVisible = true;
+                        }
+                    }
+                };
                 window.Closed += (_, _) =>
                 {
-                    overlay.Shutdown();
-                    checklistOverlay.Shutdown();
+                    overlay?.Shutdown();
+                    checklistOverlay?.Shutdown();
                 };
                 // The views read their texts once, so another language needs a new window.
                 viewModel.LanguageChanged += () =>
                 {
                     // Release hotkeys before constructing the replacement overlay.
-                    overlay.Shutdown();
-                    checklistOverlay.Shutdown();
+                    overlay?.Shutdown();
+                    checklistOverlay?.Shutdown();
                     L.Use(viewModel.Language);
                     var next = CreateWindow();
                     next.WindowStartupLocation = WindowStartupLocation.Manual;

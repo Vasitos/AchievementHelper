@@ -134,6 +134,7 @@ public sealed class SettingsService
                 OverlayFolded = settings.OverlayFolded,
                 FollowActiveGame = settings.FollowActiveGame,
                 ShowBorderlessOverlayHint = settings.ShowBorderlessOverlayHint,
+                EnableOverlayHotkeys = settings.EnableOverlayHotkeys,
                 ToggleOverlayHotkey = settings.ToggleOverlayHotkey,
                 ClickThroughHotkey = settings.ClickThroughHotkey,
                 SeparateChecklistOverlay = settings.SeparateChecklistOverlay,

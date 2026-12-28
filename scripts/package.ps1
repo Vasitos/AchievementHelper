@@ -16,7 +16,7 @@ function Publish-App([string]$Rid, [string]$Output) {
   dotnet publish src/AchievementHelper -c Release -r $Rid --self-contained true `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true `
+    -p:EnableCompressionInSingleFile=false `
     -p:DebugType=none `
     -p:Version=$Version `
     -p:IncludeSourceRevisionInInformationalVersion=false `

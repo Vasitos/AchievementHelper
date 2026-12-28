@@ -371,6 +371,8 @@ public static class Translations
         ["Aviso de ventana sin bordes"] = ("Borderless window notice", "ボーダーレスウィンドウの通知"),
         ["Muestra un aviso emergente al abrir el overlay para recordar usar ventana sin bordes."] = ("Shows a pop-up when opening the overlay to remind you to use borderless windowed mode.", "オーバーレイを開くたびにボーダーレスウィンドウを使うよう案内を表示します。"),
         ["Atajos globales"] = ("Global shortcuts", "グローバルショートカット"),
+        ["Activar atajos globales del overlay"] = ("Enable global overlay shortcuts", "オーバーレイのグローバルショートカットを有効にする"),
+        ["Actívalos solo si quieres abrir el overlay o usar click-through con el teclado."] = ("Enable only if you want to toggle the overlay or click-through from the keyboard.", "キーボードからオーバーレイやクリック透過を切り替えたい場合のみ有効にしてください。"),
         ["Mostrar u ocultar overlay"] = ("Show or hide overlay", "オーバーレイの表示/非表示"),
         ["Activar o desactivar click-through"] = ("Toggle click-through", "クリック透過の切り替え"),
         ["Aplicar atajos"] = ("Apply shortcuts", "ショートカットを適用"),

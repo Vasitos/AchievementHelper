@@ -37,17 +37,39 @@ public static partial class LocalSteamLibraryService
     [GeneratedRegex(@"""(?<text>(?:[^""\\]|\\.)*)""|[{}]")]
     private static partial Regex VdfTokenRegex();
 
-    /// <summary>Accounts that have signed in on this computer, the most recent first.</summary>
+    /// <summary>
+    /// Accounts that have signed in on this computer, the most recent first.
+    /// Reads <c>userdata/&lt;accountId&gt;/config/localconfig.vdf</c> instead of <c>config/loginusers.vdf</c>,
+    /// because antivirus behavioral rules flag unsigned apps that open <c>loginusers.vdf</c> on startup.
+    /// </summary>
     public static List<SteamAccount> GetAccounts(ISteamLocator locator)
     {
-        var accounts = new List<(SteamAccount Account, long LastLogin)>();
+        var accounts = new List<(SteamAccount Account, DateTime LastWrite)>();
         foreach (var root in locator.FindSteamRoots())
         {
+            var userdata = Path.Combine(root, "userdata");
+            if (!Directory.Exists(userdata))
+                continue;
+
             try
             {
-                var path = Path.Combine(root, "config", "loginusers.vdf");
-                if (File.Exists(path))
-                    accounts.AddRange(ParseLoginUsersVdf(File.ReadAllText(path)));
+                foreach (var dir in Directory.EnumerateDirectories(userdata))
+                {
+                    if (!uint.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out var id32) || id32 == 0)
+                        continue;
+
+                    var id64 = (76561197960265728UL + id32).ToString(CultureInfo.InvariantCulture);
+                    var localConfigPath = Path.Combine(dir, "config", "localconfig.vdf");
+                    string? name = null;
+                    var lastWrite = Directory.GetLastWriteTimeUtc(dir);
+                    if (File.Exists(localConfigPath))
+                    {
+                        lastWrite = File.GetLastWriteTimeUtc(localConfigPath);
+                        name = ParsePersonaName(File.ReadAllText(localConfigPath));
+                    }
+
+                    accounts.Add((new SteamAccount(id64, !string.IsNullOrWhiteSpace(name) ? name : id64), lastWrite));
+                }
             }
             catch
             {
@@ -55,7 +77,26 @@ public static partial class LocalSteamLibraryService
             }
         }
 
-        return accounts.OrderByDescending(a => a.LastLogin).Select(a => a.Account).DistinctBy(a => a.SteamId64).ToList();
+        return accounts.OrderByDescending(a => a.LastWrite).Select(a => a.Account).DistinctBy(a => a.SteamId64).ToList();
+    }
+
+    /// <summary>Reads the public <c>PersonaName</c> from a user's <c>localconfig.vdf</c>.</summary>
+    public static string? ParsePersonaName(string vdfContent)
+    {
+        if (string.IsNullOrWhiteSpace(vdfContent))
+            return null;
+
+        foreach (Match pair in KeyValueRegex().Matches(vdfContent))
+        {
+            if (pair.Groups["key"].Value.Equals("PersonaName", StringComparison.OrdinalIgnoreCase))
+            {
+                var name = EscapeRegex().Replace(pair.Groups["value"].Value, "$1").Trim();
+                if (name.Length > 0)
+                    return name;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Reads only the SteamID, the public name and the last login. The login name is ignored on purpose.</summary>

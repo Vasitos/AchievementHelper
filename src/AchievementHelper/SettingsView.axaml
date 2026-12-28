@@ -527,8 +527,17 @@
 
                                 <Border Classes="card setting">
                                     <StackPanel Spacing="8">
-                                        <TextBlock Classes="label" Text="{l:T 'Atajos globales'}" />
-                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                        <DockPanel HorizontalSpacing="16">
+                                            <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                      AutomationProperties.Name="{l:T 'Activar atajos globales del overlay'}"
+                                                      IsChecked="{Binding EnableOverlayHotkeys, Mode=TwoWay}" />
+                                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Classes="label" Text="{l:T 'Atajos globales'}" />
+                                                <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                           Text="{l:T 'Actívalos solo si quieres abrir el overlay o usar click-through con el teclado.'}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsEnabled="{Binding EnableOverlayHotkeys}">
                                             <StackPanel Spacing="4">
                                                 <TextBlock Classes="caption" Text="{l:T 'Mostrar u ocultar overlay'}" />
                                                 <TextBox Text="{Binding ToggleOverlayHotkeyInput}"
@@ -542,7 +551,7 @@
                                                          PlaceholderText="Ctrl+Alt+P" />
                                             </StackPanel>
                                         </Grid>
-                                        <DockPanel>
+                                        <DockPanel IsEnabled="{Binding EnableOverlayHotkeys}">
                                             <Button DockPanel.Dock="Right" Classes="small" Content="{l:T 'Aplicar atajos'}"
                                                     Theme="{StaticResource SecondaryButtonTheme}"
                                                     Command="{Binding ApplyOverlayHotkeysCommand}" />

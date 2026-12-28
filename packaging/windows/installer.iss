@@ -20,7 +20,7 @@ SetupIconFile=..\..\src\AchievementHelper\Assets\app_icon.ico
 UninstallDisplayIcon={app}\AchievementHelper.exe
 RestartApplications=no
 Compression=lzma2
-SolidCompression=yes
+SolidCompression=no
 WizardStyle=modern
 OutputDir=..\..\dist
 OutputBaseFilename=AchievementHelper-Setup-x64
@@ -41,4 +41,4 @@ Name: "{autoprograms}\Achievement Helper"; Filename: "{app}\AchievementHelper.ex
 Name: "{autodesktop}\Achievement Helper"; Filename: "{app}\AchievementHelper.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\AchievementHelper.exe"; Description: "{cm:LaunchProgram,Achievement Helper}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AchievementHelper.exe"; Description: "{cm:LaunchProgram,Achievement Helper}"; Flags: nowait postinstall skipifsilent unchecked
