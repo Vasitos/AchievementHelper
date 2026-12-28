@@ -605,12 +605,13 @@ RunTest("LocalSteamLibraryService finds games in Linux Steam folders", () => InT
 
 RunTest("LocalSteamLibraryService finds the Steam accounts of this computer", () => InTempDirectory(home =>
 {
-    static string User(string id, string name, long time) => $"\t\"{id}\"\n\t{{\n\t\t\"AccountName\"\t\t\"login_secreto\"\n\t\t\"PersonaName\"\t\t\"{name}\"\n\t\t\"Timestamp\"\t\t\"{time}\"\n\t}}\n";
-    void Write(string root, string users)
+    void WriteAccount(string root, uint id32, string name, DateTime timestamp)
     {
         Directory.CreateDirectory(Path.Combine(root, "steamapps"));
-        Directory.CreateDirectory(Path.Combine(root, "config"));
-        File.WriteAllText(Path.Combine(root, "config", "loginusers.vdf"), $"\"users\"\n{{\n{users}}}\n");
+        var cfgDir = Directory.CreateDirectory(Path.Combine(root, "userdata", id32.ToString(CultureInfo.InvariantCulture), "config")).FullName;
+        var cfgPath = Path.Combine(cfgDir, "localconfig.vdf");
+        File.WriteAllText(cfgPath, $"\"UserLocalConfigStore\"\n{{\n\t\"friends\"\n\t{{\n\t\t\"PersonaName\"\t\t\"{name}\"\n\t}}\n}}\n");
+        File.SetLastWriteTimeUtc(cfgPath, timestamp);
     }
 
     var native = Path.Combine(home, ".local", "share", "Steam");
@@ -618,13 +619,16 @@ RunTest("LocalSteamLibraryService finds the Steam accounts of this computer", ()
     var locator = new LinuxSteamLocator(home, Path.Combine(home, ".local", "share"));
     Assert(LocalSteamLibraryService.GetAccounts(locator).Count == 0, "Missing Steam must not fail");
 
-    Write(native, User("76561198000000001", "Ana", 100) + User("76561198000000002", """Lu}is \"El {Rey\" \\o/""", 300));
-    Write(flatpak, User("76561198000000001", "Ana", 200) + User("76561198000000003", "", 50));
+    var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    // 76561198000000001 -> id32 = 39734273, 002 -> 39734274, 003 -> 39734275
+    WriteAccount(native, 39734273, "Ana", t0.AddSeconds(100));
+    WriteAccount(native, 39734274, """Lu}is \"El {Rey\" \\o/""", t0.AddSeconds(300));
+    WriteAccount(flatpak, 39734273, "Ana", t0.AddSeconds(200));
+    WriteAccount(flatpak, 39734275, "", t0.AddSeconds(50));
     var accounts = LocalSteamLibraryService.GetAccounts(locator);
     Assert(accounts.Select(a => a.SteamId64[^1]).SequenceEqual("213"), "Accounts must appear once, the most recent first");
     Assert(accounts[0].Name == """Lu}is "El {Rey" \o/""", $"Name with quotes and braces failed: {accounts[0].Name}");
     Assert(accounts[2].Name == "76561198000000003", "An account without a name shows its SteamID");
-    Assert(!accounts.Any(a => a.ToString().Contains("login_secreto")), "The login name must not be read");
     Assert(LocalSteamLibraryService.ParseLoginUsersVdf("\"users\" { \"76561198000000001\" { \"PersonaName\"").Count == 0, "A cut file must not fail");
 }));
 
@@ -922,9 +926,9 @@ RunTest("SettingsView opens from the profile and closes with Escape", () => InTe
 
 RunTest("MainWindow connects with a detected account and keeps the API key", () => InTempDirectory(dir =>
 {
-    var config = Directory.CreateDirectory(Path.Combine(dir, "Steam", "config")).FullName;
+    var config = Directory.CreateDirectory(Path.Combine(dir, "Steam", "userdata", "39734273", "config")).FullName;
     Directory.CreateDirectory(Path.Combine(dir, "Steam", "steamapps"));
-    File.WriteAllText(Path.Combine(config, "loginusers.vdf"), "\"users\" { \"76561198000000001\" { \"PersonaName\" \"Ana\" } }");
+    File.WriteAllText(Path.Combine(config, "localconfig.vdf"), "\"UserLocalConfigStore\" { \"friends\" { \"PersonaName\" \"Ana\" } }");
     var steam = new SteamService();
     steam.Http.Timeout = TimeSpan.FromMilliseconds(1); // No real requests: only the profile and the key matter here.
     var settings = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
