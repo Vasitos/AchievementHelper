@@ -765,7 +765,7 @@ RunTest("AchievementGuideService asks again after a cancelled or failed load", (
         if (mode == "fail")
             throw new HttpRequestException("offline");
         // Only the general guides answer: they are the ones that were lost.
-        return url.Contains("id=77") ? detail : (url.Contains("searchText=logros") || url.Contains("requiredtags")) && url.Contains("browsefilter=") ? list : "";
+        return url.Contains("id=77") ? detail : (url.Contains("searchText=logros") || url.Contains("searchText=achievement&")) && url.Contains("browsefilter=") ? list : "";
     }));
     var guides = new AchievementGuideService(steam, new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))));
     Task<AchievementGuide> Open(CancellationToken ct = default) => guides.GetGuideForAchievementAsync(new SteamGame { AppId = 5, Name = "Juego" }, new AchievementItem { ApiName = "GOLD", DisplayName = "Oro" }, ct: ct);

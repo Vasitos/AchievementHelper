@@ -218,7 +218,7 @@ public sealed class AchievementGuideService
             var urls = new[]
             {
                 $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsefilter=toprated",
-                $"https://steamcommunity.com/app/{appId}/guides/?browsefilter=toprated&requiredtags%5B%5D=Achievements"
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText=achievement&browsefilter=toprated"
             };
 
             var guideHits = new List<SteamGuideSearchResult>();
@@ -228,7 +228,9 @@ public sealed class AchievementGuideService
                 try
                 {
                     var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
-                    guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html));
+                    // Two of each language. A guide of every achievement helps more than a popular one about something else.
+                    guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html)
+                        .OrderByDescending(g => g.Title.Contains("100%", StringComparison.Ordinal)).Take(2));
                 }
                 catch when (!ct.IsCancellationRequested)
                 {
@@ -237,8 +239,7 @@ public sealed class AchievementGuideService
             }
 
             var topGuides = new List<ParsedGuideDetail>();
-            // A guide of every achievement helps more than a popular one about something else.
-            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).OrderByDescending(g => g.Title.Contains("100%", StringComparison.Ordinal)).Take(3))
+            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId))
             {
                 var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
                 failed |= detail is null;
