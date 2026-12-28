@@ -10,7 +10,7 @@
 [![Release](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml/badge.svg)](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-66c0f4)](LICENSE)
 
-**English** · [Español](README.es.md)
+**English** · [Español](README.es.md) · [日本語](README.ja.md)
 
 [Website](https://vasitos.github.io/AchievementHelper/) · [Downloads](https://github.com/Vasitos/AchievementHelper/releases/latest) · [Report a bug](https://github.com/Vasitos/AchievementHelper/issues/new/choose)
 
@@ -100,11 +100,6 @@ node scripts/check-web.mjs                            # check the website
 ```
 
 The website is in `docs/web` and needs no build. The full guide for contributors, with the commit format that decides each version, is in [AGENTS.md](AGENTS.md).
-
-## Contributors
-
-- [Miguel Zapata (@MiZapataa)](https://github.com/MiZapataa)
-- [Daves2126](https://github.com/Daves2126)
 
 ---
 
