@@ -238,10 +238,16 @@ public sealed partial class MainViewModel
         try
         {
             CollectibleChecklist? generated;
+            var siblingNames = _allAchievements
+                .Where(a => !ReferenceEquals(a, achievement))
+                .SelectMany(a => new[] { a.DisplayName, a.DisplayNameEnglish })
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToList();
+
             if (_checklistHarvester is not null)
             {
                 var bundle = await _checklistHarvester(game, achievement, guide, ct);
-                generated = await _checklistGenerator.GenerateFromBundleAsync(game.AppId, achievement, bundle, BuildCurrentSettings(), ct);
+                generated = await _checklistGenerator.GenerateFromBundleAsync(game.AppId, achievement, bundle, BuildCurrentSettings(), siblingNames, ct);
             }
             else
             {

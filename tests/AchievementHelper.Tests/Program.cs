@@ -2370,6 +2370,49 @@ RunTest("MainViewModel allows checklists on multi-step story achievements and fi
     Assert(viewModel.FilteredChecklistItems.Count == 1 && !viewModel.FilteredChecklistItems[0].Done, "Pending-only filter failed");
 }));
 
+RunTest("StructuredChecklistExtractor rejects mixed 100% guide TOC summaries and filters strictly to target collectible", () =>
+{
+    // Exact structure from Atomic Heart's 100% guide screenshot
+    var mixedSections = new List<ChecklistSourceSection>
+    {
+        new("100% Achievement Guide", "Introduction:", "https://steamcommunity.com/sharedfiles/filedetails/?id=1#intro",
+            "1. Story Related\n(19)\n2. Collectable\n(15)\n3. Kill\n(5)\n4. Miscellaneous\n(3)"),
+        new("100% Achievement Guide", "Part 01: Welcome to Facility 3826", "https://steamcommunity.com/sharedfiles/filedetails/?id=1#p1",
+            "1. NG\nChelomey City - Prologue, Vavilov\n2. Burning Ears\n7/72\n3. Necromancers\n2/53\n4. Weapons\n3/12\n5. Blueprints\n5/63\n6. Scanners\n3/38\n7. Achievements\n3/69")
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all Chirpers", ProgressMax = 72 };
+    var context = ChecklistGenerator.BuildExtractionContext(ach, ["The Necromancer", "Gold Rush"]);
+    var extracted = StructuredChecklistExtractor.Extract(mixedSections, context);
+    Assert(extracted.Count == 0, $"Mixed TOC summary lines should be rejected, got {extracted.Count}: {string.Join(", ", extracted.Select(i => i.Name))}");
+});
+
+RunTest("StructuredChecklistExtractor isolates target sub-section items in mixed guides and enriches generic names with area", () =>
+{
+    var mixedSection = new List<ChecklistSourceSection>
+    {
+        new("Walkthrough Guide", "Laboratorio de energía:", "https://steamcommunity.com/sharedfiles/filedetails/?id=2#lab",
+            "Trinadores:\n1. Bienvenido al laboratorio - Sobre el escritorio principal\n2. Trinador - Detrás del generador izquierdo\nNecromancers:\n1. Cadáver del pasillo - Habla con el cuerpo junto a la puerta\n2. Cadáver de la oficina - En el segundo piso\nWeapons:\n1. Kalash - En el cofre azul")
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Oídos ardientes", DisplayNameEnglish = "Burning Ears", Description = "Encuentra todos los trinadores" };
+    var context = ChecklistGenerator.BuildExtractionContext(ach, ["The Necromancer", "Weapons"]);
+    var extracted = StructuredChecklistExtractor.Extract(mixedSection, context);
+
+    Assert(extracted.Count == 2, $"Expected only the 2 Trinadores, got {extracted.Count}: {string.Join(" | ", extracted.Select(i => i.Name))}");
+    Assert(extracted[0].Area == "Laboratorio de energía" && extracted[0].Name.Contains("Bienvenido al laboratorio"), $"First item mismatch: {extracted[0].Name}");
+    Assert(extracted[1].Name.Contains("Laboratorio de energía", StringComparison.OrdinalIgnoreCase), $"Generic name should be enriched with zone: {extracted[1].Name}");
+});
+
+RunTest("AchievementGuideService.IsDedicatedGuideForTarget distinguishes dedicated collectible guides from 100% omnibus guides", () =>
+{
+    var terms = new[] { "Burning Ears", "Chirpers", "trinadores" };
+    Assert(AchievementGuideService.IsDedicatedGuideForTarget("Atomic Heart - All 72 Chirpers Locations", terms), "Dedicated Chirpers guide not recognized");
+    Assert(AchievementGuideService.IsDedicatedGuideForTarget("Todos los trinadores (Burning Ears)", terms), "Spanish dedicated guide not recognized");
+    Assert(!AchievementGuideService.IsDedicatedGuideForTarget("100% Achievement Guide (All 82 Achievements)", terms), "100% omnibus guide falsely marked dedicated");
+    Assert(!AchievementGuideService.IsDedicatedGuideForTarget("100% Guide + Burning Ears + Necromancer + Weapons", terms), "Mixed 100% guide falsely marked dedicated");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

@@ -53,14 +53,8 @@ public sealed class AchievementGuideService
         var matchTerms = candidateNames.Concat(subjectKeywords).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         var guideUrls = new List<string>();
-        foreach (var src in guide.Sources)
-        {
-            var baseUrl = StripFragment(src.Url);
-            if (baseUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase))
-                guideUrls.Add(baseUrl);
-        }
-
-        // Search Steam Community specifically for dedicated collectible/step guides (e.g. "trinadores", "chirpers", achievement name).
+        // Search Steam Community FIRST for dedicated collectible/step guides (e.g. "Chirpers", "Trinadores", "Burning Ears")
+        // so dedicated guides take priority over 100% all-in-one omnibus guides.
         var steamQueries = subjectKeywords
             .Concat(candidateNames.Take(2))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -72,7 +66,7 @@ public sealed class AchievementGuideService
             if (guideUrls.Count >= 4)
                 break;
             var hits = await SearchSteamGuidesAsync(game.AppId, q, ct).ConfigureAwait(false);
-            foreach (var hit in hits.Take(2))
+            foreach (var hit in hits.OrderByDescending(h => IsDedicatedGuideForTarget(h.Title, matchTerms)).Take(2))
             {
                 var baseUrl = StripFragment(hit.Url);
                 if (!guideUrls.Contains(baseUrl, StringComparer.OrdinalIgnoreCase))
@@ -80,8 +74,16 @@ public sealed class AchievementGuideService
             }
         }
 
+        foreach (var src in guide.Sources)
+        {
+            var baseUrl = StripFragment(src.Url);
+            if (baseUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase)
+                && !guideUrls.Contains(baseUrl, StringComparer.OrdinalIgnoreCase))
+                guideUrls.Add(baseUrl);
+        }
+
         var details = new List<ParsedGuideDetail>();
-        foreach (var url in guideUrls.Take(3))
+        foreach (var url in guideUrls.Take(4))
         {
             var detail = await FetchAndParseGuideAsync(url, ct).ConfigureAwait(false);
             if (detail is not null && detail.Sections.Count > 0)
@@ -97,18 +99,22 @@ public sealed class AchievementGuideService
             }
         }
 
+        // Dedicated guides (e.g. "All 72 Chirpers") come first; if any exist, prefer them over mixed 100% guides.
+        var dedicatedDetails = details.Where(d => IsDedicatedGuideForTarget(d.Title, matchTerms)).ToList();
+        var orderedDetails = dedicatedDetails.Count > 0 ? dedicatedDetails : details;
+
         var sections = new List<ChecklistSourceSection>();
         var references = new List<GuideSourceLink>();
         var seenSectionUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var detail in details)
+        foreach (var detail in orderedDetails)
         {
-            var isDedicatedGuide = matchTerms.Any(t => t.Length >= 4 && detail.Title.Contains(t, StringComparison.OrdinalIgnoreCase));
+            var isDedicatedGuide = IsDedicatedGuideForTarget(detail.Title, matchTerms);
             var matchedAny = false;
 
             foreach (var sec in detail.Sections)
             {
-                if (string.IsNullOrWhiteSpace(sec.CleanText) || IsBoilerplateSection(sec.Title))
+                if (string.IsNullOrWhiteSpace(sec.CleanText) || StructuredChecklistExtractor.IsBoilerplateSectionTitle(sec.Title))
                     continue;
 
                 var sectionMatches = isDedicatedGuide
@@ -120,7 +126,7 @@ public sealed class AchievementGuideService
                 var sectionUrl = string.IsNullOrWhiteSpace(sec.SectionId) ? detail.BaseUrl : $"{detail.BaseUrl}#{sec.SectionId}";
                 if (seenSectionUrls.Add(sectionUrl))
                 {
-                    sections.Add(new ChecklistSourceSection(detail.Title, sec.Title, sectionUrl, sec.CleanText));
+                    sections.Add(new ChecklistSourceSection(detail.Title, sec.Title, sectionUrl, sec.CleanText, isDedicatedGuide));
                     matchedAny = true;
                 }
             }
@@ -199,15 +205,21 @@ public sealed class AchievementGuideService
         return (hash >= 0 ? url[..hash] : url).Trim();
     }
 
-    private static bool IsBoilerplateSection(string title)
+    /// <summary>
+    /// True when a Steam guide title specifically targets this achievement/collectible (e.g. "All 72 Chirpers")
+    /// rather than being a general 100% all-achievements omnibus guide.
+    /// </summary>
+    public static bool IsDedicatedGuideForTarget(string? guideTitle, IReadOnlyList<string> matchTerms)
     {
-        var t = title?.Trim() ?? string.Empty;
-        return t.Equals("Credits", StringComparison.OrdinalIgnoreCase)
-            || t.Equals("Créditos", StringComparison.OrdinalIgnoreCase)
-            || t.Equals("Changelog", StringComparison.OrdinalIgnoreCase)
-            || t.Equals("Updates", StringComparison.OrdinalIgnoreCase)
-            || t.Equals("Thanks", StringComparison.OrdinalIgnoreCase)
-            || t.Equals("Gracias", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(guideTitle))
+            return false;
+
+        if (guideTitle.Contains("100%", StringComparison.OrdinalIgnoreCase)
+            || guideTitle.Contains("All Achievements", StringComparison.OrdinalIgnoreCase)
+            || guideTitle.Contains("Todos los logros", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return matchTerms.Any(t => t.Length >= 4 && guideTitle.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<AchievementGuide> GetGuideForAchievementAsync(

@@ -9,12 +9,25 @@ namespace AchievementHelper.Services;
 /// <summary>
 /// Full, untruncated section of a Steam Community Guide or web page harvested for checklist extraction.
 /// </summary>
-public sealed record ChecklistSourceSection(string GuideTitle, string SectionTitle, string SectionUrl, string FullText);
+public sealed record ChecklistSourceSection(
+    string GuideTitle,
+    string SectionTitle,
+    string SectionUrl,
+    string FullText,
+    bool IsDedicatedGuide = false);
 
 /// <summary>
 /// Deeply harvested guide sections and reference links (full guides, wikis, interactive maps, videos) for an achievement.
 /// </summary>
 public sealed record ChecklistSourceBundle(List<ChecklistSourceSection> Sections, List<GuideSourceLink> ReferenceLinks);
+
+/// <summary>
+/// Tells the extractor and AI prompt which collectible/achievement to keep and which sibling categories to exclude.
+/// </summary>
+public sealed record ChecklistExtractionContext(
+    IReadOnlyList<string> TargetTerms,
+    IReadOnlyList<string> ExcludedTerms,
+    string PrimarySubject);
 
 /// <summary>
 /// Parses the JSON checklist returned by the AI, discards items citing URLs outside the guide's sources,
@@ -152,47 +165,117 @@ public static partial class ChecklistParser
 
 /// <summary>
 /// Deterministic extractor for large structured collectible guides (e.g. 72 Chirpers, 122 Audio Diaries, 243 Riddler Trophies).
-/// Extracts every numbered/bulleted item or per-item section directly without LLM token limits.
+/// Filters out mixed-guide TOC summaries and sibling collectible categories, and enriches generic item names with their zone.
 /// </summary>
 public static partial class StructuredChecklistExtractor
 {
     private const int MaxExtractedItems = 500;
 
-    public static List<ChecklistItem> Extract(IReadOnlyList<ChecklistSourceSection> sections)
+    private static readonly HashSet<string> BoilerplateTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "introduction", "introducción", "intro", "overview", "roadmap", "road map",
+        "table of contents", "contents", "index", "índice", "summary", "resumen",
+        "credits", "créditos", "changelog", "updates", "thanks", "gracias",
+        "before you start", "antes de empezar", "about", "acerca de", "general info", "notes"
+    };
+
+    public static bool IsBoilerplateSectionTitle(string? title)
+    {
+        var clean = CleanAreaTitle(title);
+        return clean.Length == 0 || BoilerplateTitles.Contains(clean);
+    }
+
+    public static List<ChecklistItem> Extract(
+        IReadOnlyList<ChecklistSourceSection> sections,
+        ChecklistExtractionContext? context = null)
     {
         var items = new List<ChecklistItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Pattern 1: numbered or bulleted items inside sections (e.g. "#1 - Name: Location", "12. Name - Location").
-        foreach (var section in sections)
+        // If dedicated guides are present in the bundle, ignore mixed 100% omnibus guides completely.
+        var effectiveSections = sections.Any(s => s.IsDedicatedGuide)
+            ? sections.Where(s => s.IsDedicatedGuide).ToList()
+            : sections.ToList();
+
+        // Pattern 1: numbered items inside sections (with strict target-category scoping for mixed guides).
+        foreach (var section in effectiveSections)
         {
             if (string.IsNullOrWhiteSpace(section.FullText) || string.IsNullOrWhiteSpace(section.SectionUrl))
                 continue;
+            if (IsBoilerplateSectionTitle(section.SectionTitle) && !string.IsNullOrWhiteSpace(section.SectionTitle))
+                continue;
 
             var area = CleanAreaTitle(section.SectionTitle);
-            var lines = section.FullText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var sectionTargetsAchievement = section.IsDedicatedGuide
+                || context is null
+                || MatchesAny(section.SectionTitle, context.TargetTerms);
+            var inTargetSubSection = sectionTargetsAchievement;
+            var inExcludedSubSection = false;
 
+            var lines = section.FullText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             for (int i = 0; i < lines.Length && items.Count < MaxExtractedItems; i++)
             {
                 var line = lines[i];
                 var match = NumberedItemRegex().Match(line);
+
                 if (!match.Success)
+                {
+                    // Track sub-category headings inside mixed walkthrough sections (e.g. "Chirpers:" vs "Necromancers:").
+                    if (!section.IsDedicatedGuide && context is not null && line.Length <= 80)
+                    {
+                        if (MatchesAny(line, context.TargetTerms))
+                        {
+                            inTargetSubSection = true;
+                            inExcludedSubSection = false;
+                        }
+                        else if (MatchesAny(line, context.ExcludedTerms))
+                        {
+                            inTargetSubSection = false;
+                            inExcludedSubSection = true;
+                        }
+                    }
+
                     continue;
+                }
 
                 var number = match.Groups["num"].Value;
                 var rest = match.Groups["rest"].Value.Trim();
                 if (rest.Length < 2)
                     continue;
 
-                var (name, hint) = SplitNameAndHint(rest);
-                // If the next line is a short location continuation (not another numbered item), attach it as hint.
-                if (string.IsNullOrEmpty(hint) && i + 1 < lines.Length && !NumberedItemRegex().IsMatch(lines[i + 1]) && lines[i + 1].Length is >= 8 and <= 220)
+                var nextLine = i + 1 < lines.Length && !NumberedItemRegex().IsMatch(lines[i + 1]) ? lines[i + 1] : string.Empty;
+
+                // Reject table-of-contents / category summary rows like "1. Story Related\n(19)" or "2. Burning Ears\n7/72".
+                if (IsCategorySummaryLine(rest, nextLine))
                 {
-                    hint = lines[i + 1];
+                    if (CountOnlyLineRegex().IsMatch(nextLine))
+                        i++;
+                    continue;
+                }
+
+                var (rawName, hint) = SplitNameAndHint(rest);
+                if (string.IsNullOrEmpty(hint) && nextLine.Length is >= 8 and <= 220 && !LooksLikeSubHeading(nextLine, context))
+                {
+                    hint = nextLine;
                     i++;
                 }
 
-                var displayName = $"#{number} {name}";
+                // In mixed guides, enforce strict target filtering so sibling collectibles (Necromancers, Weapons, etc.) never leak in.
+                if (!section.IsDedicatedGuide && context is not null)
+                {
+                    var combined = $"{rawName} {hint}";
+                    var matchesTarget = MatchesAny(combined, context.TargetTerms);
+                    var matchesExcluded = MatchesAny(rawName, context.ExcludedTerms);
+
+                    if (inExcludedSubSection && !matchesTarget)
+                        continue;
+                    if (matchesExcluded && !matchesTarget)
+                        continue;
+                    if (!inTargetSubSection && !matchesTarget)
+                        continue;
+                }
+
+                var displayName = BuildDescriptiveName(number, rawName, area, hint, context);
                 var dedupeKey = $"{area}|{displayName}";
                 if (seen.Add(dedupeKey))
                 {
@@ -207,13 +290,15 @@ public static partial class StructuredChecklistExtractor
             }
         }
 
-        // Pattern 2: one-section-per-item guides (e.g. a Steam guide with 20+ sections titled "#1 ...", "Chirper 1: ...").
+        // Pattern 2: one-section-per-item guides (e.g. a dedicated Steam guide with 20+ sections titled "#1 ...", "Chirper 1: ...").
         if (items.Count < 3)
         {
-            var numberedSections = sections
+            var numberedSections = effectiveSections
                 .Where(s => !string.IsNullOrWhiteSpace(s.SectionTitle)
                             && !string.IsNullOrWhiteSpace(s.SectionUrl)
-                            && NumberedSectionTitleRegex().IsMatch(s.SectionTitle))
+                            && !IsBoilerplateSectionTitle(s.SectionTitle)
+                            && NumberedSectionTitleRegex().IsMatch(s.SectionTitle)
+                            && (s.IsDedicatedGuide || context is null || MatchesAny(s.SectionTitle, context.TargetTerms) || !MatchesAny(s.SectionTitle, context.ExcludedTerms)))
                 .ToList();
 
             if (numberedSections.Count >= 3)
@@ -222,7 +307,7 @@ public static partial class StructuredChecklistExtractor
                 seen.Clear();
                 foreach (var section in numberedSections.Take(MaxExtractedItems))
                 {
-                    var name = section.SectionTitle.Trim();
+                    var name = CleanAreaTitle(section.SectionTitle);
                     if (!seen.Add(name))
                         continue;
 
@@ -244,6 +329,66 @@ public static partial class StructuredChecklistExtractor
         return items;
     }
 
+    private static bool IsCategorySummaryLine(string rest, string nextLine)
+    {
+        // Lines whose body ends with a standalone count like "(19)" or "7/72", or whose next line is just "(19)" / "7/72".
+        if (TrailingCountSummaryRegex().IsMatch(rest))
+            return true;
+        if (rest.Length <= 45 && CountOnlyLineRegex().IsMatch(nextLine))
+            return true;
+        return false;
+    }
+
+    private static bool LooksLikeSubHeading(string line, ChecklistExtractionContext? context)
+    {
+        if (line.Length > 60)
+            return false;
+        if (line.EndsWith(':'))
+            return true;
+        return context is not null && (MatchesAny(line, context.TargetTerms) || MatchesAny(line, context.ExcludedTerms));
+    }
+
+    private static string BuildDescriptiveName(
+        string number,
+        string rawName,
+        string area,
+        string hint,
+        ChecklistExtractionContext? context)
+    {
+        var name = rawName.Trim().TrimEnd(':', '-', '—', '–');
+        var isGeneric = string.IsNullOrWhiteSpace(name)
+            || (context is not null && context.TargetTerms.Any(t => string.Equals(t, name, StringComparison.OrdinalIgnoreCase)));
+
+        if (!isGeneric)
+            return $"#{number} — {name}";
+
+        var subject = !string.IsNullOrWhiteSpace(context?.PrimarySubject) ? context.PrimarySubject : name;
+        if (!string.IsNullOrWhiteSpace(area))
+            return string.IsNullOrWhiteSpace(subject) ? $"#{number} — {area}" : $"#{number} — {subject} ({area})";
+
+        if (!string.IsNullOrWhiteSpace(hint))
+        {
+            var shortHint = Truncate(hint, 48);
+            return string.IsNullOrWhiteSpace(subject) ? $"#{number} — {shortHint}" : $"#{number} — {subject}: {shortHint}";
+        }
+
+        return string.IsNullOrWhiteSpace(subject) ? $"#{number}" : $"#{number} — {subject}";
+    }
+
+    private static bool MatchesAny(string text, IReadOnlyList<string> terms)
+    {
+        if (string.IsNullOrWhiteSpace(text) || terms.Count == 0)
+            return false;
+
+        foreach (var term in terms)
+        {
+            if (term.Length >= 4 && text.Contains(term, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
     private static (string Name, string Hint) SplitNameAndHint(string text)
     {
         foreach (var sep in new[] { " — ", " – ", " - ", ": " })
@@ -256,15 +401,8 @@ public static partial class StructuredChecklistExtractor
         return (Truncate(text, 90), text.Length > 90 ? text : string.Empty);
     }
 
-    private static string CleanAreaTitle(string title)
-    {
-        var trimmed = title?.Trim() ?? string.Empty;
-        if (trimmed.Equals("Introducción", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Equals("Introduction", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Equals("Overview", StringComparison.OrdinalIgnoreCase))
-            return string.Empty;
-        return trimmed;
-    }
+    private static string CleanAreaTitle(string? title) =>
+        (title ?? string.Empty).Trim().TrimEnd(':', '-', '—', '–').Trim();
 
     private static string Truncate(string text, int max) =>
         text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
@@ -274,16 +412,29 @@ public static partial class StructuredChecklistExtractor
 
     [GeneratedRegex(@"^(?:#?\d{1,3}[\.\)\-:\s]|.*\b(?:#|no\.?\s*)\d{1,3}\b)", RegexOptions.IgnoreCase)]
     private static partial Regex NumberedSectionTitleRegex();
+
+    [GeneratedRegex(@"^\s*(?:\(\d{1,3}\)|\d{1,3}\s*/\s*\d{1,3})\s*$")]
+    private static partial Regex CountOnlyLineRegex();
+
+    [GeneratedRegex(@"(?:\(\d{1,3}\)|\b\d{1,3}\s*/\s*\d{1,3})\s*$")]
+    private static partial Regex TrailingCountSummaryRegex();
 }
 
 /// <summary>
 /// Builds a checklist for collectibles, powers, or multi-step story/decision achievements from deep guide sources.
-/// Uses deterministic extraction first (no token limit for 72–300+ collectibles) and chunked AI extraction for prose/steps.
+/// Uses target-filtered deterministic extraction first (no token limit for 72–300+ collectibles) and chunked AI extraction for prose/steps.
 /// </summary>
 public sealed partial class ChecklistGenerator
 {
     private const int MaxBatchChars = 4500;
     private const int MaxAiBatches = 6;
+
+    private static readonly string[] GenericOtherCategories =
+    [
+        "Story Related", "Collectable", "Collectibles", "Miscellaneous", "Achievements",
+        "Weapons", "Blueprints", "Scanners", "Upgrades", "Polygons", "Testing Grounds",
+        "Armas", "Planos", "Escáneres", "Mejoras", "Logros", "Historia", "Varios", "Combate"
+    ];
 
     private readonly Func<AppSettings, string, CancellationToken, Task<string?>> _askAi;
 
@@ -331,6 +482,70 @@ public sealed partial class ChecklistGenerator
     }
 
     /// <summary>
+    /// Builds target and exclusion term lists so mixed 100% guides only emit items for THIS achievement.
+    /// </summary>
+    public static ChecklistExtractionContext BuildExtractionContext(
+        AchievementItem achievement,
+        IEnumerable<string>? siblingAchievementNames = null)
+    {
+        var subjects = ExtractSubjectKeywords(achievement);
+        var targets = new List<string>();
+        if (!string.IsNullOrWhiteSpace(achievement.DisplayName))
+            targets.Add(achievement.DisplayName.Trim());
+        if (!string.IsNullOrWhiteSpace(achievement.DisplayNameEnglish))
+            targets.Add(achievement.DisplayNameEnglish.Trim());
+
+        foreach (var subject in subjects)
+        {
+            targets.Add(subject);
+            var singular = ToSingular(subject);
+            if (!string.IsNullOrWhiteSpace(singular))
+                targets.Add(singular);
+        }
+
+        var distinctTargets = targets
+            .Where(t => t.Length >= 4)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var excluded = new List<string>(GenericOtherCategories);
+        if (siblingAchievementNames is not null)
+        {
+            foreach (var sibling in siblingAchievementNames)
+            {
+                var trimmed = sibling?.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length < 4)
+                    continue;
+                excluded.Add(trimmed);
+                // Also exclude the main noun when a sibling is "The Necromancer" -> "Necromancer".
+                if (trimmed.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && trimmed.Length >= 8)
+                    excluded.Add(trimmed[4..].Trim());
+            }
+        }
+
+        // Never exclude a term that overlaps with our target achievement!
+        var distinctExcluded = excluded
+            .Where(e => !distinctTargets.Any(t => t.Contains(e, StringComparison.OrdinalIgnoreCase) || e.Contains(t, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var primarySubject = subjects.FirstOrDefault() is { } s
+            ? (ToSingular(s) ?? s)
+            : achievement.DisplayName.Trim();
+
+        return new ChecklistExtractionContext(distinctTargets, distinctExcluded, primarySubject);
+    }
+
+    private static string? ToSingular(string word)
+    {
+        if (word.EndsWith("es", StringComparison.OrdinalIgnoreCase) && word.Length >= 6)
+            return word[..^2];
+        if (word.EndsWith('s') && !word.EndsWith("ss", StringComparison.OrdinalIgnoreCase) && word.Length >= 5)
+            return word[..^1];
+        return null;
+    }
+
+    /// <summary>
     /// Generates a checklist from an <see cref="AchievementGuide"/> (backward-compatible entry point).
     /// </summary>
     public Task<CollectibleChecklist?> GenerateAsync(
@@ -344,7 +559,7 @@ public sealed partial class ChecklistGenerator
         var primaryUrl = guide.Sources.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Url))?.Url?.Trim() ?? string.Empty;
         var sections = string.IsNullOrWhiteSpace(primaryUrl)
             ? new List<ChecklistSourceSection>()
-            : new List<ChecklistSourceSection> { new(achievement.DisplayName, string.Empty, primaryUrl, rawText) };
+            : new List<ChecklistSourceSection> { new(achievement.DisplayName, string.Empty, primaryUrl, rawText, IsDedicatedGuide: true) };
 
         var refs = guide.Sources
             .Concat(guide.FallbackSearchLinks)
@@ -352,18 +567,19 @@ public sealed partial class ChecklistGenerator
             .DistinctBy(s => s.Url, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return GenerateFromBundleAsync(appId, achievement, new ChecklistSourceBundle(sections, refs), ai, ct);
+        return GenerateFromBundleAsync(appId, achievement, new ChecklistSourceBundle(sections, refs), ai, ct: ct);
     }
 
     /// <summary>
-    /// Generates a full checklist from deeply harvested guide sections and reference links.
-    /// Uses deterministic structured extraction for large numbered guides (e.g. 72 Chirpers) and chunked AI for prose/steps.
+    /// Generates a full checklist from deeply harvested guide sections and reference links,
+    /// filtered strictly to the target achievement/collectible.
     /// </summary>
     public async Task<CollectibleChecklist?> GenerateFromBundleAsync(
         int appId,
         AchievementItem achievement,
         ChecklistSourceBundle bundle,
         AppSettings ai,
+        IEnumerable<string>? siblingAchievementNames = null,
         CancellationToken ct = default)
     {
         var validSections = bundle.Sections
@@ -380,24 +596,27 @@ public sealed partial class ChecklistGenerator
         if (allowedUrls.Count == 0)
             return null;
 
-        // 1. Deterministic extraction first: handles 72, 122, 243+ collectibles with zero token limits and even without AI.
-        var structuredItems = StructuredChecklistExtractor.Extract(validSections);
+        var context = BuildExtractionContext(achievement, siblingAchievementNames);
+
+        // 1. Target-filtered deterministic extraction first: handles 72, 122, 243+ collectibles with zero token limits.
+        var structuredItems = StructuredChecklistExtractor.Extract(validSections, context);
         var targetCount = achievement.ProgressMax is >= 2 ? (int)Math.Round(achievement.ProgressMax.Value) : (int?)null;
         var aiEnabled = !string.Equals(ai.AiProvider, AiGuideSummarizer.ProviderNone, StringComparison.OrdinalIgnoreCase);
 
-        // If structured extraction found a substantial list (or AI is disabled), use it directly!
         if (structuredItems.Count >= 5 || (structuredItems.Count > 0 && !aiEnabled) || (targetCount is int t && structuredItems.Count >= t))
-        {
             return BuildChecklist(appId, achievement, structuredItems, bundle.ReferenceLinks, usedAi: false);
-        }
 
         // 2. Chunked AI extraction for prose guides, multi-step story/decision achievements, powers, or unstructured lists.
         if (!aiEnabled)
             return null;
 
+        var aiSections = validSections.Any(s => s.IsDedicatedGuide)
+            ? validSections.Where(s => s.IsDedicatedGuide).ToList()
+            : validSections.Where(s => !StructuredChecklistExtractor.IsBoilerplateSectionTitle(s.SectionTitle) || string.IsNullOrWhiteSpace(s.SectionTitle)).ToList();
+
         var aiItems = new List<ChecklistItem>();
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var batches = BuildBatches(validSections);
+        var batches = BuildBatches(aiSections);
 
         foreach (var batch in batches.Take(MaxAiBatches))
         {
@@ -408,13 +627,13 @@ public sealed partial class ChecklistGenerator
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var prompt = BuildPrompt(achievement, batch, batchUrls, isRetry: false);
+            var prompt = BuildPrompt(achievement, context, batch, batchUrls, isRetry: false);
             var response = await _askAi(ai, prompt, ct).ConfigureAwait(false);
             var parsed = ChecklistParser.Parse(response, batchUrls);
 
             if (parsed is null)
             {
-                var retryPrompt = BuildPrompt(achievement, batch, batchUrls, isRetry: true);
+                var retryPrompt = BuildPrompt(achievement, context, batch, batchUrls, isRetry: true);
                 response = await _askAi(ai, retryPrompt, ct).ConfigureAwait(false);
                 parsed = ChecklistParser.Parse(response, batchUrls);
             }
@@ -433,7 +652,6 @@ public sealed partial class ChecklistGenerator
         if (aiItems.Count > 0)
             return BuildChecklist(appId, achievement, aiItems, bundle.ReferenceLinks, usedAi: true);
 
-        // If AI failed but deterministic extraction found at least 1–4 items, return those instead of failing completely.
         return structuredItems.Count > 0
             ? BuildChecklist(appId, achievement, structuredItems, bundle.ReferenceLinks, usedAi: false)
             : null;
@@ -499,17 +717,22 @@ public sealed partial class ChecklistGenerator
 
     private static string BuildPrompt(
         AchievementItem achievement,
+        ChecklistExtractionContext context,
         IReadOnlyList<ChecklistSourceSection> batch,
         IReadOnlyList<string> allowedUrls,
         bool isRetry)
     {
         var lang = L.Language switch { L.English => "English", L.Japanese => "Japanese", _ => "Spanish" };
         var sb = new StringBuilder();
-        sb.AppendLine($"Extract a complete checklist for this Steam achievement in {lang} using ONLY the guide text provided below.");
-        sb.AppendLine("It can be collectibles (audio logs, chirpers, trophies, relics), powers/weapons, or sequential story/decision steps needed to unlock the achievement.");
+        sb.AppendLine($"Extract a checklist in {lang} ONLY for the Steam achievement \"{achievement.DisplayName}\" ({context.PrimarySubject}) using ONLY the guide text provided below.");
+        sb.AppendLine("STRICT FILTERING: Include ONLY collectibles, powers, or story/decision steps that belong to THIS achievement.");
+        sb.AppendLine("IGNORE all other collectibles, achievements, or categories (such as Story Related, Weapons, Blueprints, Scanners, or other achievements), and IGNORE chapter count summaries like '7/72' or '(19)'.");
+        if (context.ExcludedTerms.Count > 0)
+            sb.AppendLine($"Explicitly exclude items belonging to: {string.Join(", ", context.ExcludedTerms.Take(12))}.");
+        sb.AppendLine("NAMING: Give every item a clear, descriptive 'name' using its specific in-game title or zone (e.g. 'Trinador — Laboratorio de energía'), never a bare number or generic category name.");
         sb.AppendLine("Do NOT invent any item, location, or step that is not in the text.");
         sb.AppendLine("Reply ONLY with a valid JSON object using this exact schema:");
-        sb.AppendLine("""{"items":[{"name":"Item or step name","area":"Zone or chapter (optional)","hint":"Brief location or requirement","sourceUrl":"Exact URL from the list"}]}""");
+        sb.AppendLine("""{"items":[{"name":"Specific item or zone name","area":"Zone or chapter (optional)","hint":"Brief location or requirement","sourceUrl":"Exact URL from the list"}]}""");
         sb.AppendLine("Every sourceUrl MUST be one of these exact URLs:");
         foreach (var url in allowedUrls)
             sb.AppendLine($"- {url}");
