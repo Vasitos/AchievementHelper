@@ -2368,6 +2368,16 @@ RunTest("MainViewModel allows checklists on multi-step story achievements and fi
     viewModel.ToggleChecklistItemCommand.Execute(viewModel.CurrentChecklist!.Items[0]);
     viewModel.ShowOnlyPendingChecklistItems = true;
     Assert(viewModel.FilteredChecklistItems.Count == 1 && !viewModel.FilteredChecklistItems[0].Done, "Pending-only filter failed");
+
+    // Wait for the background SaveChecklistAsync write to finish before InTempDirectory deletes the folder on Linux.
+    var saveDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < saveDeadline)
+    {
+        var saved = settingsService.LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (saved.TryGetValue(SettingsService.BuildCacheKey(777, "GOOD_ENDING"), out var c) && c.DoneCount == 1)
+            break;
+        Thread.Sleep(20);
+    }
 }));
 
 RunTest("StructuredChecklistExtractor rejects mixed 100% guide TOC summaries and filters strictly to target collectible", () =>
@@ -2549,6 +2559,15 @@ RunTest("MainViewModel.AddManualChecklistItemCommand adds custom items and persi
     viewModel.NewChecklistItemText = "Hablar con el mercader antes del capítulo 3";
     viewModel.AddManualChecklistItemCommand.Execute(null);
     Assert(viewModel.HasChecklist && viewModel.CurrentChecklist!.Items.Count == 1 && viewModel.NewChecklistItemText.Length == 0, "Manual item was not added");
+
+    var saveDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < saveDeadline)
+    {
+        var saved = settingsService.LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (saved.TryGetValue(SettingsService.BuildCacheKey(900, "CUSTOM"), out var c) && c.Items.Count == 1)
+            break;
+        Thread.Sleep(20);
+    }
 }));
 
 RunTest("WebGuideHtmlParser builds Fandom MediaWiki API URLs and parses clean JSON HTML", () =>
