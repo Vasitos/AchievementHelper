@@ -2215,6 +2215,51 @@ RunTest("SeparateChecklistOverlay opens ChecklistOverlayWindow and hides embedde
     overlay.Shutdown();
 }));
 
+RunTest("ActiveGameTracker.UpdateFromRunningGames selects single running game and disambiguates multiple by window title", () =>
+{
+    var tracker = new ActiveGameTracker([], StringComparison.OrdinalIgnoreCase);
+
+    // Single running game is selected directly without needing a title match
+    Assert(tracker.UpdateFromRunningGames([(268500, "XCOM 2")], "Unrelated Title", false) == 268500, "Single running game not selected");
+
+    // Two running games: foreground window title picks the active one (longest/exact match wins)
+    var two = new List<(int, string)> { (1145360, "Hades"), (1145350, "Hades II") };
+    Assert(tracker.UpdateFromRunningGames(two, "Hades II™ - DirectX 12", false) == 1145350, "Hades II not matched over Hades");
+    Assert(tracker.UpdateFromRunningGames(two, "Hades", false) == 1145360, "Exact Hades title not matched");
+
+    // Browser or own window keeps the last active game
+    Assert(tracker.UpdateFromRunningGames(two, "Google Chrome", false) == 1145360, "Browser changed active game");
+    Assert(tracker.UpdateFromRunningGames(two, "Hades II", true) == 1145360, "Own window changed active game");
+});
+
+RunTest("OverlayWindow never calls SetClickThrough while click-through stays off", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var interop = new FakeOverlayInterop();
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        interop,
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+    Assert(interop.SetClickThroughCalls == 0, $"SetClickThrough should not be called when off, got {interop.SetClickThroughCalls}");
+
+    viewModel.IsOverlayClickThrough = true;
+    Dispatcher.UIThread.RunJobs();
+    Assert(interop.SetClickThroughCalls == 1 && interop.LastClickThrough, "SetClickThrough(true) not called");
+
+    viewModel.IsOverlayClickThrough = false;
+    Dispatcher.UIThread.RunJobs();
+    Assert(interop.SetClickThroughCalls == 2 && !interop.LastClickThrough, "SetClickThrough(false) not called");
+
+    overlay.Shutdown();
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
@@ -2304,10 +2349,12 @@ sealed class FakeOverlayInterop : IOverlayInterop
     public string? RejectHotkey { get; set; }
     public bool RejectAllHotkeys { get; set; }
     public bool LastClickThrough { get; private set; }
+    public int SetClickThroughCalls { get; private set; }
     public Dictionary<int, (string Gesture, Action Callback)> Registered { get; } = new();
 
     public bool SetClickThrough(IntPtr windowHandle, bool enabled)
     {
+        SetClickThroughCalls++;
         if (!AllowClickThrough)
             return false;
         LastClickThrough = enabled;

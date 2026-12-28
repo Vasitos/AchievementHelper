@@ -1,42 +1,79 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
+using Microsoft.Win32;
 
 namespace AchievementHelper.Services.Platform;
 
+/// <summary>
+/// Detects active Steam games on Windows without calling <c>OpenProcess</c> on other applications:
+/// reads running AppIds from Steam's own <c>HKCU\Software\Valve\Steam</c> registry keys and uses
+/// only the foreground window title (<c>GetWindowText</c>) to disambiguate when multiple games are open.
+/// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class WindowsForegroundWindowInspector : IForegroundWindowInspector
 {
-    private const uint ProcessQueryLimitedInformation = 0x1000;
-
     public StringComparison PathComparison => StringComparison.OrdinalIgnoreCase;
 
-    public string? GetForegroundExecutablePath()
+    // Intentionally returns null on Windows so we never call OpenProcess on other programs.
+    public string? GetForegroundExecutablePath() => null;
+
+    public bool IsCurrentProcess(string? exePath) =>
+        exePath is not null && string.Equals(exePath, Environment.ProcessPath, PathComparison);
+
+    public IReadOnlyList<int> GetRunningSteamAppIds()
+    {
+        var running = new HashSet<int>();
+        try
+        {
+            using var steamKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+            if (steamKey?.GetValue("RunningAppID") is int currentId && currentId > 0)
+                running.Add(currentId);
+
+            using var appsKey = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\Apps");
+            if (appsKey is not null)
+            {
+                foreach (var subKeyName in appsKey.GetSubKeyNames())
+                {
+                    if (!int.TryParse(subKeyName, out var appId) || appId <= 0)
+                        continue;
+                    using var appKey = appsKey.OpenSubKey(subKeyName);
+                    if (appKey?.GetValue("Running") is int isRunning && isRunning != 0)
+                        running.Add(appId);
+                }
+            }
+        }
+        catch
+        {
+            // Registry unavailable or Steam not running.
+        }
+
+        return running.ToList();
+    }
+
+    public string? GetForegroundWindowTitle()
     {
         var window = GetForegroundWindow();
         if (window == IntPtr.Zero)
             return null;
-        GetWindowThreadProcessId(window, out var pid);
-        if (pid == 0)
+
+        var length = GetWindowTextLength(window);
+        if (length <= 0)
             return null;
 
-        var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
-        if (process == IntPtr.Zero)
-            return null; // Elevated or protected programs: the active game stays as it was.
-        try
-        {
-            var buffer = new StringBuilder(1024);
-            var size = buffer.Capacity;
-            return QueryFullProcessImageName(process, 0, buffer, ref size) ? buffer.ToString() : null;
-        }
-        finally
-        {
-            CloseHandle(process);
-        }
+        var buffer = new StringBuilder(length + 1);
+        return GetWindowText(window, buffer, buffer.Capacity) > 0 ? buffer.ToString() : null;
     }
 
-    public bool IsCurrentProcess(string? exePath) =>
-        exePath is not null && string.Equals(exePath, Environment.ProcessPath, PathComparison);
+    public bool IsForegroundCurrentProcess()
+    {
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero)
+            return false;
+
+        GetWindowThreadProcessId(window, out var pid);
+        return pid == (uint)Environment.ProcessId;
+    }
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
@@ -44,12 +81,9 @@ public sealed class WindowsForegroundWindowInspector : IForegroundWindowInspecto
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr window);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder text, int maxCount);
 }

@@ -12,10 +12,13 @@ public interface IOverlayInterop
     bool SetClickThrough(IntPtr windowHandle, bool enabled);
 
     /// <summary>
-    /// Registers a shortcut such as "Ctrl+Alt+O". False if it is invalid, taken by another program or unsupported.
-    /// <paramref name="onPressed"/> runs on a background thread.
+    /// Registers a shortcut such as "Ctrl+Alt+O" on the given real window handle (no hidden background threads).
+    /// False if it is invalid, taken by another program, or unsupported.
     /// </summary>
     bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed);
+
+    /// <summary>Dispatches a WM_HOTKEY message received by the host window's WndProc. Returns true if handled.</summary>
+    bool HandleHotkeyMessage(int id) => false;
 
     /// <summary>Releases every shortcut registered through this object.</summary>
     void UnregisterAll(IntPtr windowHandle);

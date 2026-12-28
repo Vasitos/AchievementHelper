@@ -16,6 +16,7 @@ public sealed partial class ChecklistOverlayWindow : Window
     private readonly MainViewModel _viewModel;
     private readonly PlatformServices _platform;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
+    private bool _clickThroughApplied;
     private bool _isPlacing;
     private bool _allowClose;
 
@@ -186,8 +187,13 @@ public sealed partial class ChecklistOverlayWindow : Window
     {
         if (!IsVisible)
             return;
+        var wanted = _viewModel.IsOverlayClickThrough;
+        if (!wanted && !_clickThroughApplied)
+            return;
+
         var handle = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        _platform.Overlay.SetClickThrough(handle, _viewModel.IsOverlayClickThrough);
+        if (_platform.Overlay.SetClickThrough(handle, wanted))
+            _clickThroughApplied = wanted;
     }
 
     private void ScheduleGeometrySave()
