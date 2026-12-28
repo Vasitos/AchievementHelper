@@ -38,6 +38,178 @@ public sealed class AchievementGuideService
     public Task<string?> AskAiAsync(AppSettings settings, string prompt, CancellationToken ct = default) =>
         _aiSummarizer.AskAsync(settings, prompt, ct);
 
+    /// <summary>
+    /// Harvests full, untruncated Steam Community Guide sections and reference links (wikis, maps, videos)
+    /// for a collectible, power, or multi-step achievement so checklists can cover 72–300+ items.
+    /// </summary>
+    public async Task<ChecklistSourceBundle> HarvestChecklistSourcesAsync(
+        SteamGame game,
+        AchievementItem achievement,
+        AchievementGuide guide,
+        CancellationToken ct = default)
+    {
+        var candidateNames = BuildCandidateNames(achievement);
+        var subjectKeywords = ChecklistGenerator.ExtractSubjectKeywords(achievement);
+        var matchTerms = candidateNames.Concat(subjectKeywords).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var guideUrls = new List<string>();
+        foreach (var src in guide.Sources)
+        {
+            var baseUrl = StripFragment(src.Url);
+            if (baseUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase))
+                guideUrls.Add(baseUrl);
+        }
+
+        // Search Steam Community specifically for dedicated collectible/step guides (e.g. "trinadores", "chirpers", achievement name).
+        var steamQueries = subjectKeywords
+            .Concat(candidateNames.Take(2))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .ToList();
+
+        foreach (var q in steamQueries)
+        {
+            if (guideUrls.Count >= 4)
+                break;
+            var hits = await SearchSteamGuidesAsync(game.AppId, q, ct).ConfigureAwait(false);
+            foreach (var hit in hits.Take(2))
+            {
+                var baseUrl = StripFragment(hit.Url);
+                if (!guideUrls.Contains(baseUrl, StringComparer.OrdinalIgnoreCase))
+                    guideUrls.Add(baseUrl);
+            }
+        }
+
+        var details = new List<ParsedGuideDetail>();
+        foreach (var url in guideUrls.Take(3))
+        {
+            var detail = await FetchAndParseGuideAsync(url, ct).ConfigureAwait(false);
+            if (detail is not null && detail.Sections.Count > 0)
+                details.Add(detail);
+        }
+
+        if (_masterGuidesByApp.TryGetValue(game.AppId, out var masters))
+        {
+            foreach (var m in masters)
+            {
+                if (!details.Any(d => d.BaseUrl.Equals(m.BaseUrl, StringComparison.OrdinalIgnoreCase)))
+                    details.Add(m);
+            }
+        }
+
+        var sections = new List<ChecklistSourceSection>();
+        var references = new List<GuideSourceLink>();
+        var seenSectionUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var detail in details)
+        {
+            var isDedicatedGuide = matchTerms.Any(t => t.Length >= 4 && detail.Title.Contains(t, StringComparison.OrdinalIgnoreCase));
+            var matchedAny = false;
+
+            foreach (var sec in detail.Sections)
+            {
+                if (string.IsNullOrWhiteSpace(sec.CleanText) || IsBoilerplateSection(sec.Title))
+                    continue;
+
+                var sectionMatches = isDedicatedGuide
+                    || matchTerms.Any(t => t.Length >= 4 && (sec.Title.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                                             || sec.CleanText.Contains(t, StringComparison.OrdinalIgnoreCase)));
+                if (!sectionMatches)
+                    continue;
+
+                var sectionUrl = string.IsNullOrWhiteSpace(sec.SectionId) ? detail.BaseUrl : $"{detail.BaseUrl}#{sec.SectionId}";
+                if (seenSectionUrls.Add(sectionUrl))
+                {
+                    sections.Add(new ChecklistSourceSection(detail.Title, sec.Title, sectionUrl, sec.CleanText));
+                    matchedAny = true;
+                }
+            }
+
+            if (matchedAny)
+            {
+                references.Add(new GuideSourceLink
+                {
+                    Title = detail.Title,
+                    Url = detail.BaseUrl,
+                    SourceName = L.T("Guía de Steam Community"),
+                    IsDirectReference = true
+                });
+            }
+        }
+
+        // Always keep existing guide sources and search web/wikis/maps for dedicated location references.
+        var primarySubject = subjectKeywords.FirstOrDefault()
+            ?? (achievement.HasDifferentEnglishName ? achievement.DisplayNameEnglish : achievement.DisplayName);
+        var webQuery = $"\"{game.Name}\" \"{primarySubject}\" locations OR guide OR map";
+        var webHits = await SearchDuckDuckGoAsync(webQuery, ct).ConfigureAwait(false);
+        foreach (var hit in webHits.Take(3))
+        {
+            references.Add(new GuideSourceLink
+            {
+                Title = hit.Title,
+                Url = hit.Url,
+                SourceName = string.IsNullOrWhiteSpace(hit.Domain) ? L.T("Búsqueda Web / Wiki") : hit.Domain,
+                IsDirectReference = true
+            });
+            if (sections.Count == 0 && !string.IsNullOrWhiteSpace(hit.Snippet) && seenSectionUrls.Add(hit.Url))
+                sections.Add(new ChecklistSourceSection(hit.Title, hit.Domain, hit.Url, hit.Snippet));
+        }
+
+        // Fallback to the already-loaded guide text if deep harvesting returned no sections.
+        if (sections.Count == 0)
+        {
+            var rawText = string.IsNullOrWhiteSpace(guide.RawSourceText) ? guide.SummaryText : guide.RawSourceText;
+            var fallbackUrl = guide.Sources.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Url))?.Url
+                ?? guide.FallbackSearchLinks.FirstOrDefault()?.Url
+                ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(rawText) && !string.IsNullOrWhiteSpace(fallbackUrl))
+                sections.Add(new ChecklistSourceSection(achievement.DisplayName, string.Empty, fallbackUrl, rawText));
+        }
+
+        references.AddRange(guide.Sources);
+        references.Add(new GuideSourceLink
+        {
+            Title = L.T("Buscar mapa y ubicaciones: {0}", primarySubject),
+            Url = $"https://duckduckgo.com/?q={Uri.EscapeDataString($"\"{game.Name}\" \"{primarySubject}\" all locations map guide")}",
+            SourceName = L.T("Mapa / Ubicaciones"),
+            IsDirectReference = false
+        });
+        references.Add(new GuideSourceLink
+        {
+            Title = L.T("Buscar videoguía: {0}", primarySubject),
+            Url = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString($"{game.Name} {primarySubject} all locations guide")}",
+            SourceName = "YouTube",
+            IsDirectReference = false
+        });
+
+        var dedupedRefs = references
+            .Where(r => !string.IsNullOrWhiteSpace(r.Url))
+            .DistinctBy(r => r.Url, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
+
+        return new ChecklistSourceBundle(sections, dedupedRefs);
+    }
+
+    private static string StripFragment(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return string.Empty;
+        var hash = url.IndexOf('#');
+        return (hash >= 0 ? url[..hash] : url).Trim();
+    }
+
+    private static bool IsBoilerplateSection(string title)
+    {
+        var t = title?.Trim() ?? string.Empty;
+        return t.Equals("Credits", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Créditos", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Changelog", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Updates", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Thanks", StringComparison.OrdinalIgnoreCase)
+            || t.Equals("Gracias", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,

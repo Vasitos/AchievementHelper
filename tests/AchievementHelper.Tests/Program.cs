@@ -2271,6 +2271,105 @@ RunTest("OverlayWindow never calls SetClickThrough while click-through stays off
     overlay.Shutdown();
 }));
 
+RunTest("StructuredChecklistExtractor extracts all 72 collectibles across sections with direct section links and no AI", () =>
+{
+    var sections = new List<ChecklistSourceSection>();
+    for (int zone = 1; zone <= 3; zone++)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int n = 1; n <= 24; n++)
+        {
+            var idx = (zone - 1) * 24 + n;
+            sb.AppendLine($"#{idx} - Trinador {idx}: En la sala {n} de la zona {zone}");
+        }
+
+        sections.Add(new ChecklistSourceSection(
+            "Atomic Heart - Todos los 72 trinadores",
+            $"Zona {zone}",
+            $"https://steamcommunity.com/sharedfiles/filedetails/?id=12345#sec{zone}",
+            sb.ToString()));
+    }
+
+    var aiCalls = 0;
+    var generator = new ChecklistGenerator((_, _, _) => { aiCalls++; return Task.FromResult<string?>("{}"); });
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Oídos ardientes", Description = "Encuentra todos los trinadores", ProgressCurrent = 12, ProgressMax = 72 };
+    var refs = new List<GuideSourceLink>
+    {
+        new() { Title = "Guía completa de 72 trinadores", Url = "https://steamcommunity.com/sharedfiles/filedetails/?id=12345", SourceName = "Steam" },
+        new() { Title = "Mapa interactivo", Url = "https://mapgenie.io/atomic-heart", SourceName = "MapGenie" }
+    };
+
+    // Works even with AI turned off!
+    var result = generator.GenerateFromBundleAsync(668580, ach, new ChecklistSourceBundle(sections, refs), new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone }).GetAwaiter().GetResult();
+    Assert(aiCalls == 0, "Structured 72-item guide should not need AI calls");
+    Assert(result is { Items.Count: 72, UsedAi: false, ReferenceLinks.Count: 2 }, $"Expected 72 items & 2 refs, got {result?.Items.Count} / {result?.ReferenceLinks.Count}");
+    Assert(result!.Items[0].Area == "Zona 1" && result.Items[0].SourceUrl.EndsWith("#sec1"), $"First item mismatch: {result.Items[0].Area} | {result.Items[0].SourceUrl}");
+    Assert(result.Items[71].Area == "Zona 3" && result.Items[71].SourceUrl.EndsWith("#sec3"), $"Last item mismatch: {result.Items[71].Area} | {result.Items[71].SourceUrl}");
+});
+
+RunTest("ChecklistParser recovers complete items when an AI JSON response is truncated mid-array", () =>
+{
+    var url = "https://example.com/guide";
+    var truncated = """{"items":[{"name":"Diario 1","area":"Inicio","hint":"Mesa","sourceUrl":"https://example.com/guide"},{"name":"Diario 2","area":"Torre","hint":"Piso 2","sourceUrl":"https://example.com/guide"},{"name":"Diario 3","hint":"Cortado a mitad...""";
+    var items = ChecklistParser.Parse(truncated, [url]);
+    Assert(items is { Count: 2 } && items[0].Area == "Inicio" && items[1].Name == "Diario 2", $"Truncated recovery failed: {items?.Count}");
+});
+
+RunTest("ChecklistGenerator.ExtractSubjectKeywords extracts collectible subjects from descriptions", () =>
+{
+    var es = ChecklistGenerator.ExtractSubjectKeywords(new AchievementItem { DisplayName = "Oídos ardientes", Description = "Encuentra todos los trinadores en la Instalación 3826" });
+    Assert(es.Contains("trinadores", StringComparer.OrdinalIgnoreCase), $"Expected 'trinadores', got: {string.Join(", ", es)}");
+
+    var en = ChecklistGenerator.ExtractSubjectKeywords(new AchievementItem { DisplayName = "Burning Ears", Description = "Find all 72 Chirpers" });
+    Assert(en.Contains("Chirpers", StringComparer.OrdinalIgnoreCase), $"Expected 'Chirpers', got: {string.Join(", ", en)}");
+});
+
+RunTest("MainViewModel allows checklists on multi-step story achievements and filters items by area/pending", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var url = "https://steamcommunity.com/sharedfiles/filedetails/?id=888";
+    var generator = new ChecklistGenerator((_, _, _) =>
+        Task.FromResult<string?>($$"""{"items":[{"name":"Paso 1: Salvar a la doctora","area":"Acto 1","hint":"Elige ayudar","sourceUrl":"{{url}}"},{"name":"Paso 2: Abrir la bóveda","area":"Acto 2","hint":"Usa el código 451","sourceUrl":"{{url}}"}]}"""));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game = new SteamGame { AppId = 777, Name = "Story Game" };
+    // Non-collectible story/decision achievement!
+    var storyAch = new AchievementItem
+    {
+        ApiName = "GOOD_ENDING",
+        DisplayName = "El buen final",
+        Description = "Toma las decisiones correctas para el final verdadero",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "GOOD_ENDING",
+            SummaryText = "En el Acto 1 salva a la doctora y en el Acto 2 abre la bóveda con 451.",
+            Sources = [new GuideSourceLink { Title = "Guía de finales", Url = url, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = storyAch;
+    Assert(viewModel.CanGenerateChecklist, "CanGenerateChecklist should be true for story/decision achievements too");
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && (viewModel.IsGeneratingChecklist || viewModel.CurrentChecklist is null))
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    Assert(viewModel.CurrentChecklist is { Items.Count: 2 }, "Story steps checklist was not generated");
+    viewModel.ChecklistFilterText = "Acto 2";
+    Assert(viewModel.FilteredChecklistItems.Count == 1 && viewModel.FilteredChecklistItems[0].Name.Contains("Paso 2"), "Area filter failed");
+
+    viewModel.ChecklistFilterText = string.Empty;
+    viewModel.ToggleChecklistItemCommand.Execute(viewModel.CurrentChecklist!.Items[0]);
+    viewModel.ShowOnlyPendingChecklistItems = true;
+    Assert(viewModel.FilteredChecklistItems.Count == 1 && !viewModel.FilteredChecklistItems[0].Done, "Pending-only filter failed");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

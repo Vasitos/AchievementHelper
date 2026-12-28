@@ -161,7 +161,7 @@
                                             </Grid>
                                             <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
                                             <TextBlock Classes="caption" TextWrapping="Wrap"
-                                                       Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
+                                                       Text="{Binding ChecklistSourceNotice}" />
                                             <ItemsControl ItemsSource="{Binding OverlayPendingChecklistItems}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="m:ChecklistItem">
@@ -171,10 +171,12 @@
                                                                       CommandParameter="{Binding}"
                                                                       AutomationProperties.Name="{Binding Name}" />
                                                             <StackPanel Grid.Column="1" Spacing="1">
+                                                                <TextBlock Classes="caption accent" Text="{Binding Area}" IsVisible="{Binding HasArea}" TextWrapping="Wrap" />
                                                                 <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
-                                                                <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                                                <TextBlock Classes="caption" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                                                             </StackPanel>
                                                             <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                                    IsVisible="{Binding HasSourceUrl}"
                                                                     ctrl:Icon.Data="{StaticResource IconExternal}"
                                                                     Theme="{StaticResource LinkButtonTheme}"
                                                                     ToolTip.Tip="{Binding SourceUrl}"

@@ -6,23 +6,37 @@ using AchievementHelper.Services;
 namespace AchievementHelper.ViewModels;
 
 /// <summary>
-/// Collectible checklist state and commands for the selected achievement, shared by the main window and the overlay.
+/// Checklist state and commands for collectibles, powers, or multi-step story achievements,
+/// shared by the main window, the main overlay, and the separate checklist overlay.
 /// </summary>
 public sealed partial class MainViewModel
 {
     private ChecklistGenerator _checklistGenerator = null!;
+    private Func<SteamGame, AchievementItem, AchievementGuide, CancellationToken, Task<ChecklistSourceBundle>>? _checklistHarvester;
     private Dictionary<string, CollectibleChecklist> _checklists = new(StringComparer.OrdinalIgnoreCase);
     private CollectibleChecklist? _currentChecklist;
     private CancellationTokenSource? _checklistCts;
     private bool _isGeneratingChecklist;
     private string? _checklistError;
+    private string _checklistFilterText = string.Empty;
+    private bool _showOnlyPendingChecklistItems;
 
     public AsyncRelayCommand GenerateChecklistCommand { get; private set; } = null!;
     public RelayCommand ToggleChecklistItemCommand { get; private set; } = null!;
 
     private void InitializeChecklist(ChecklistGenerator? checklistGenerator)
     {
-        _checklistGenerator = checklistGenerator ?? new ChecklistGenerator(_guideService.AskAiAsync);
+        if (checklistGenerator is null)
+        {
+            _checklistGenerator = new ChecklistGenerator(_guideService.AskAiAsync);
+            _checklistHarvester = _guideService.HarvestChecklistSourcesAsync;
+        }
+        else
+        {
+            _checklistGenerator = checklistGenerator;
+            _checklistHarvester = null;
+        }
+
         GenerateChecklistCommand = new AsyncRelayCommand(GenerateChecklistAsync, () => CanGenerateChecklist && !IsGeneratingChecklist);
         ToggleChecklistItemCommand = new RelayCommand(param => ToggleChecklistItem(param as ChecklistItem));
     }
@@ -61,17 +75,75 @@ public sealed partial class MainViewModel
 
     public bool HasChecklistError => !string.IsNullOrWhiteSpace(ChecklistError);
 
+    /// <summary>
+    /// Available for any achievement whose guide has sources (collectibles, powers, or multi-step story/decision achievements).
+    /// Works even when AI is turned off because structured extraction parses numbered guides directly.
+    /// </summary>
     public bool CanGenerateChecklist =>
         SelectedGame is not null
-        && SelectedAchievement is { } achievement
-        && ChecklistGenerator.LooksCollectible(achievement)
-        && achievement.Guide is { Sources.Count: > 0 }
-        && !string.Equals(AiProvider, AiGuideSummarizer.ProviderNone, StringComparison.OrdinalIgnoreCase);
+        && SelectedAchievement is { Guide: { Sources.Count: > 0 } };
+
+    public string ChecklistButtonLabel =>
+        HasChecklist ? L.T("Regenerar checklist") : L.T("Generar checklist");
 
     public string ChecklistProgressText =>
         CurrentChecklist is { Items.Count: > 0 } list
             ? $"{list.DoneCount}/{list.Items.Count}"
             : string.Empty;
+
+    public string ChecklistSourceNotice =>
+        CurrentChecklist is { UsedAi: false }
+            ? L.T("Extraído directamente de las guías encontradas.")
+            : L.T("Generado por IA a partir de las fuentes; puede tener errores.");
+
+    public IReadOnlyList<GuideSourceLink> ChecklistReferenceLinks =>
+        CurrentChecklist?.ReferenceLinks ?? [];
+
+    public bool HasChecklistReferenceLinks => ChecklistReferenceLinks.Count > 0;
+
+    public string ChecklistFilterText
+    {
+        get => _checklistFilterText;
+        set
+        {
+            if (SetProperty(ref _checklistFilterText, value ?? string.Empty))
+                OnPropertyChanged(nameof(FilteredChecklistItems));
+        }
+    }
+
+    public bool ShowOnlyPendingChecklistItems
+    {
+        get => _showOnlyPendingChecklistItems;
+        set
+        {
+            if (SetProperty(ref _showOnlyPendingChecklistItems, value))
+                OnPropertyChanged(nameof(FilteredChecklistItems));
+        }
+    }
+
+    public IReadOnlyList<ChecklistItem> FilteredChecklistItems
+    {
+        get
+        {
+            if (CurrentChecklist is not { Items.Count: > 0 } list)
+                return [];
+
+            IEnumerable<ChecklistItem> items = list.Items;
+            if (ShowOnlyPendingChecklistItems)
+                items = items.Where(i => !i.Done);
+
+            var query = ChecklistFilterText.Trim();
+            if (query.Length > 0)
+            {
+                items = items.Where(i =>
+                    i.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || i.Area.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || i.Hint.Contains(query, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return items.ToList();
+        }
+    }
 
     public string? ChecklistSteamHint
     {
@@ -109,10 +181,14 @@ public sealed partial class MainViewModel
     {
         _checklistCts?.Cancel();
         ChecklistError = null;
+        _checklistFilterText = string.Empty;
+        OnPropertyChanged(nameof(ChecklistFilterText));
+
         if (SelectedGame is null || SelectedAchievement is null)
         {
             CurrentChecklist = null;
             OnPropertyChanged(nameof(CanGenerateChecklist));
+            OnPropertyChanged(nameof(ChecklistButtonLabel));
             OnPropertyChanged(nameof(ChecklistSteamHint));
             OnPropertyChanged(nameof(HasChecklistSteamHint));
             GenerateChecklistCommand.RaiseCanExecuteChanged();
@@ -139,6 +215,7 @@ public sealed partial class MainViewModel
         }
 
         OnPropertyChanged(nameof(CanGenerateChecklist));
+        OnPropertyChanged(nameof(ChecklistButtonLabel));
         OnPropertyChanged(nameof(ChecklistSteamHint));
         OnPropertyChanged(nameof(HasChecklistSteamHint));
         GenerateChecklistCommand.RaiseCanExecuteChanged();
@@ -160,7 +237,17 @@ public sealed partial class MainViewModel
         IsGeneratingChecklist = true;
         try
         {
-            var generated = await _checklistGenerator.GenerateAsync(game.AppId, achievement, guide, BuildCurrentSettings(), ct);
+            CollectibleChecklist? generated;
+            if (_checklistHarvester is not null)
+            {
+                var bundle = await _checklistHarvester(game, achievement, guide, ct);
+                generated = await _checklistGenerator.GenerateFromBundleAsync(game.AppId, achievement, bundle, BuildCurrentSettings(), ct);
+            }
+            else
+            {
+                generated = await _checklistGenerator.GenerateAsync(game.AppId, achievement, guide, BuildCurrentSettings(), ct);
+            }
+
             if (ct.IsCancellationRequested || SelectedGame?.AppId != game.AppId || !ReferenceEquals(SelectedAchievement, achievement))
                 return;
 
@@ -217,7 +304,12 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(HasChecklist));
         OnPropertyChanged(nameof(ShowEmbeddedChecklistInOverlay));
+        OnPropertyChanged(nameof(ChecklistButtonLabel));
         OnPropertyChanged(nameof(ChecklistProgressText));
+        OnPropertyChanged(nameof(ChecklistSourceNotice));
+        OnPropertyChanged(nameof(ChecklistReferenceLinks));
+        OnPropertyChanged(nameof(HasChecklistReferenceLinks));
+        OnPropertyChanged(nameof(FilteredChecklistItems));
         OnPropertyChanged(nameof(ChecklistSteamHint));
         OnPropertyChanged(nameof(HasChecklistSteamHint));
         OnPropertyChanged(nameof(OverlayPendingChecklistItems));
