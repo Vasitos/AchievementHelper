@@ -82,6 +82,7 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 - `ci.yml`: pull requests, except website-only and docs-only ones. Tests on both systems, every download, a Windows install-and-start check and a Linux start check.
 - `release.yml`: pushes to `main`, except those that only touch the website, docs or workflows. Tests on both systems and a Linux start check, then semantic-release. The tag is pushed only after packaging succeeds.
 - `winget.yml`: `release.yml` starts it after a release. Sends the manifests of `packaging/winget/` to `microsoft/winget-pkgs`, only if the `WINGET_TOKEN` secret exists. `scripts/winget.ps1` fills their version and hash; keep `0.0.0` in the files.
+- `virustotal.yml`: `release.yml` starts it after a release. Scans the release downloads on VirusTotal (`scripts/virustotal.ps1`) and writes the results table into the GitHub release notes, only if the `VIRUSTOTAL_API_KEY` secret exists.
 - `pages.yml`: checks `docs/web/` on pull requests and deploys it from `main`.
 - A website-only change must never build the app. Add any new website file outside `docs/` to the `paths-ignore` of `ci.yml` and `release.yml`, and to `paths` in `pages.yml`.
 

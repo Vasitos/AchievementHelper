@@ -12,7 +12,7 @@ on:
 
 permissions:
   contents: write
-  actions: write # starts winget.yml after a release
+  actions: write # starts winget.yml and virustotal.yml after a release
 
 concurrency:
   group: release
