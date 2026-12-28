@@ -10,6 +10,13 @@
     <StreamGeometry x:Key="IconFile">M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6</StreamGeometry>
     <StreamGeometry x:Key="IconGlobe">M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3.5 4 3.5 14 0 18M12 3c-3.5 4-3.5 14 0 18</StreamGeometry>
     <StreamGeometry x:Key="IconList">M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10</StreamGeometry>
+    <StreamGeometry x:Key="IconOverlay">M4 6h12v10H4zM9 10h11v10H9z</StreamGeometry>
+    <StreamGeometry x:Key="IconLock">M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3</StreamGeometry>
+    <StreamGeometry x:Key="IconUnlock">M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.6-1.7</StreamGeometry>
+    <StreamGeometry x:Key="IconChevronUp">M6 15l6-6 6 6</StreamGeometry>
+    <StreamGeometry x:Key="IconChevronDown">M6 9l6 6 6-6</StreamGeometry>
+    <StreamGeometry x:Key="IconDetach">M14 4h6v6M20 4l-7 7M10 6H5v13h13v-5</StreamGeometry>
+    <StreamGeometry x:Key="IconResizeGrip">M20 10L10 20M20 15l-5 5</StreamGeometry>
     <StreamGeometry x:Key="IconMini">M4 5h16v14H4zM12 12h8v7h-8z</StreamGeometry>
     <StreamGeometry x:Key="IconPin">M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v6</StreamGeometry>
     <StreamGeometry x:Key="IconPlay">M8 5l11 7-11 7z</StreamGeometry>

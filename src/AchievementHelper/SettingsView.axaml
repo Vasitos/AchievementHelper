@@ -37,6 +37,12 @@
                                      ctrl:Icon.Data="{StaticResource IconSettings}"
                                      Content="{l:T 'Aplicación'}"
                                      Command="{Binding SelectSettingsTabCommand}" CommandParameter="app" />
+                        <RadioButton GroupName="SettingsTabs"
+                                     IsChecked="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=overlay, Mode=OneWay}"
+                                     Theme="{StaticResource SideTabTheme}"
+                                     ctrl:Icon.Data="{StaticResource IconOverlay}"
+                                     Content="{l:T 'Overlay'}"
+                                     Command="{Binding SelectSettingsTabCommand}" CommandParameter="overlay" />
                     </StackPanel>
                 </Border>
 
@@ -52,6 +58,7 @@
                             <TextBlock Classes="title" Text="{l:T 'Cuenta de Steam'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=account}" />
                             <TextBlock Classes="title" Text="{l:T 'Guías con IA'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=ai}" />
                             <TextBlock Classes="title" Text="{l:T 'Aplicación'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=app}" />
+                            <TextBlock Classes="title" Text="{l:T 'Overlay'}" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=overlay}" />
                         </Panel>
                     </DockPanel>
 
@@ -401,6 +408,161 @@
                                         <StackPanel VerticalAlignment="Center" Spacing="2">
                                             <TextBlock Classes="label" Text="{l:T 'Limpiar datos'}" TextWrapping="Wrap" />
                                             <TextBlock Classes="caption" TextWrapping="Wrap" Text="{l:T 'Borrar perfil, API Keys, caché, pines y etiquetas guardados en este PC'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8" IsVisible="{Binding SettingsTab, Converter={StaticResource StrEquals}, ConverterParameter=overlay}">
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Mostrar u ocultar el overlay sobre el juego'}"
+                                                  IsChecked="{Binding IsOverlayVisible, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Mostrar overlay'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Abre la ventana flotante sobre el juego en ventana sin bordes.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Seguir al juego activo'}"
+                                                  IsChecked="{Binding FollowActiveGame, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Seguir al juego activo'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Si tienes varios juegos abiertos, cambia automáticamente al que está en primer plano.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <StackPanel Spacing="6">
+                                        <DockPanel>
+                                            <TextBlock Classes="caption accent" DockPanel.Dock="Right" Text="{Binding OverlayOpacityPercentText}" VerticalAlignment="Center" />
+                                            <TextBlock Classes="label" Text="{l:T 'Opacidad del overlay'}" />
+                                        </DockPanel>
+                                        <Slider Minimum="0.3" Maximum="1"
+                                                Value="{Binding OverlayOpacity, Mode=TwoWay}"
+                                                AutomationProperties.Name="{l:T 'Opacidad del overlay'}" />
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="{l:T 'También puedes ajustarla desde el icono del ojo en la barra del overlay.'}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                            <ToggleButton Content="{l:T 'Anclado'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                                          IsChecked="{Binding IsOverlayModeAnchored, Mode=TwoWay}" />
+                                            <ToggleButton Content="{l:T 'Pendientes'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                                          IsChecked="{Binding IsOverlayModePending, Mode=TwoWay}" />
+                                            <ToggleButton Content="{l:T 'Guía'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                                          IsChecked="{Binding IsOverlayModeGuide, Mode=TwoWay}" />
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Vista del overlay'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Elige qué información muestra el overlay por defecto.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Bloquear posición y tamaño del overlay'}"
+                                                  IsChecked="{Binding IsOverlayLocked, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Bloquear posición y tamaño'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Evita mover o cambiar el tamaño del overlay por accidente al jugar.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Dejar pasar los clics al juego'}"
+                                                  IsEnabled="{Binding CanClickThrough}"
+                                                  IsChecked="{Binding IsOverlayClickThrough, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Dejar pasar los clics al juego'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Hace que el ratón atraviese el overlay. Requiere el atajo global para volver a activarlo.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Separar overlay de guías y checklist'}"
+                                                  IsChecked="{Binding SeparateChecklistOverlay, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Separar overlay de guías y checklist'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Abre la checklist de coleccionables en su propia ventana flotante independiente.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Recordar aviso de ventana sin bordes'}"
+                                                  IsChecked="{Binding ShowBorderlessOverlayHint, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Aviso de ventana sin bordes'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Muestra un aviso emergente al abrir el overlay para recordar usar ventana sin bordes.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Classes="label" Text="{l:T 'Atajos globales'}" />
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Classes="caption" Text="{l:T 'Mostrar u ocultar overlay'}" />
+                                                <TextBox Text="{Binding ToggleOverlayHotkeyInput}"
+                                                         AutomationProperties.Name="{l:T 'Mostrar u ocultar overlay'}"
+                                                         PlaceholderText="Ctrl+Alt+O" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="4">
+                                                <TextBlock Classes="caption" Text="{l:T 'Activar o desactivar click-through'}" />
+                                                <TextBox Text="{Binding ClickThroughHotkeyInput}"
+                                                         AutomationProperties.Name="{l:T 'Activar o desactivar click-through'}"
+                                                         PlaceholderText="Ctrl+Alt+P" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Classes="small" Content="{l:T 'Aplicar atajos'}"
+                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                    Command="{Binding ApplyOverlayHotkeysCommand}" />
+                                            <TextBlock Classes="caption" VerticalAlignment="Center" TextWrapping="Wrap"
+                                                       IsVisible="{Binding HasOverlayHotkeyStatus}"
+                                                       Text="{Binding OverlayHotkeyStatus}" />
+                                        </DockPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <Button DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                Content="{l:T 'Restablecer tamaño y posición'}"
+                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                Command="{Binding ResetOverlayLayoutCommand}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Restablecer overlay'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Devuelve el overlay y la checklist a su tamaño, opacidad y posición originales.'}" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>

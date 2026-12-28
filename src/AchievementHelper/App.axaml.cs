@@ -47,9 +47,21 @@ public sealed partial class App : Application
             {
                 var window = new MainWindow();
                 var viewModel = new MainViewModel(settings, steam, platform.SteamLocator, new AvaloniaDesktopInteraction(window), updater);
+                window.DataContext = viewModel;
+                // The overlays live as long as this window and its ViewModel.
+                var overlay = new OverlayWindow(viewModel, platform);
+                var checklistOverlay = new ChecklistOverlayWindow(viewModel, platform);
+                window.Closed += (_, _) =>
+                {
+                    overlay.Shutdown();
+                    checklistOverlay.Shutdown();
+                };
                 // The views read their texts once, so another language needs a new window.
                 viewModel.LanguageChanged += () =>
                 {
+                    // Release hotkeys before constructing the replacement overlay.
+                    overlay.Shutdown();
+                    checklistOverlay.Shutdown();
                     L.Use(viewModel.Language);
                     var next = CreateWindow();
                     next.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -58,7 +70,6 @@ public sealed partial class App : Application
                     next.Show();
                     window.Close();
                 };
-                window.DataContext = viewModel;
                 return window;
             }
         }

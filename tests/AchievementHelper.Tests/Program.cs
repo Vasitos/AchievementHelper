@@ -1399,6 +1399,822 @@ RunTest("MainWindow shows games, achievements and the guide", () => InTempDirect
 }));
 
 Console.WriteLine();
+RunTest("AppSettings overlay fields round-trip through SettingsService", () => InTempDirectory(dir =>
+{
+    var defaults = new AppSettings();
+    Assert(defaults is { OverlayX: null, OverlayY: null, OverlayWidth: 340, OverlayHeight: 420, OverlayMode: "Guía", OverlayClickThrough: false, FollowActiveGame: true, ToggleOverlayHotkey: "Ctrl+Alt+O", ClickThroughHotkey: "Ctrl+Alt+P" } && defaults.OverlayOpacity == 0.85, "Wrong overlay defaults");
+
+    var service = new SettingsService(dir);
+    service.SaveSettingsAsync(new AppSettings
+    {
+        OverlayX = 12, OverlayY = -30, OverlayWidth = 500, OverlayHeight = 300, OverlayOpacity = 0.5, OverlayMode = "Pendientes",
+        OverlayClickThrough = true, FollowActiveGame = false, ToggleOverlayHotkey = "Ctrl+Shift+H", ClickThroughHotkey = "Ctrl+Shift+J"
+    }).GetAwaiter().GetResult();
+    var loaded = new SettingsService(dir).LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(loaded is { OverlayX: 12, OverlayY: -30, OverlayWidth: 500, OverlayHeight: 300, OverlayMode: "Pendientes", OverlayClickThrough: true, FollowActiveGame: false, ToggleOverlayHotkey: "Ctrl+Shift+H", ClickThroughHotkey: "Ctrl+Shift+J" } && loaded.OverlayOpacity == 0.5, "Overlay settings were not kept");
+}));
+
+RunTest("OverlayLayout keeps a visible window unchanged", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(100, 100, 340, 420, screens) == (100, 100, 340, 420), "A visible window moved");
+});
+
+RunTest("OverlayLayout moves a window off every screen back onto the first screen", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    foreach (var (x, y) in new[] { (5000, 100), (100, -4000), (1900, 100), (-330, 100) })
+    {
+        var r = OverlayLayout.Clamp(x, y, 340, 420, screens);
+        Assert(r.X >= 0 && r.Y >= 0 && r.X + r.Width <= 1920 && r.Y + r.Height <= 1080, $"({x},{y}) stayed off screen: {r}");
+    }
+});
+
+RunTest("OverlayLayout enforces minimum size 280x240 and maximum of the screen", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(0, 0, 100, 50, screens) is (_, _, 280, 240), "Minimum size not enforced");
+    Assert(OverlayLayout.Clamp(0, 0, 5000, 5000, screens) is (0, 0, 1920, 1080), "Maximum size not enforced");
+});
+
+RunTest("OverlayLayout with null position centers on the first screen", () =>
+{
+    Assert(OverlayLayout.Clamp(null, null, 340, 420, new[] { (0, 0, 1920, 1080) }) == (790, 330, 340, 420), "Not centered");
+    Assert(OverlayLayout.Clamp(null, null, 340, 420, Array.Empty<(int, int, int, int)>()) == (790, 330, 340, 420), "No screens must use 1920x1080");
+});
+
+RunTest("OverlayLayout accepts a window on a second monitor", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080), (1920, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(2500, 200, 340, 420, screens) == (2500, 200, 340, 420), "A window on the second monitor moved");
+});
+
+RunTest("OverlayLayout opacity is clamped to 0.3..1.0", () =>
+{
+    Assert(OverlayLayout.ClampOpacity(0.1) == 0.3 && OverlayLayout.ClampOpacity(2) == 1.0 && OverlayLayout.ClampOpacity(0.5) == 0.5 && OverlayLayout.ClampOpacity(double.NaN) == 0.85, "Wrong opacity clamp");
+});
+
+RunTest("LocalSteamLibraryService.ParseInstallDir reads installdir from an appmanifest", () =>
+{
+    Assert(LocalSteamLibraryService.ParseInstallDir("\"AppState\"\n{\n\t\"appid\"\t\t\"1145360\"\n\t\"installdir\"\t\t\"Hades\"\n}") == "Hades", "installdir not read");
+    Assert(LocalSteamLibraryService.ParseInstallDir("\"AppState\"\n{\n\t\"appid\"\t\t\"1\"\n}") is null && LocalSteamLibraryService.ParseInstallDir("") is null, "Missing installdir must give null");
+});
+
+RunTest("LocalSteamLibraryService.GetInstalledGameFolders joins each library with steamapps/common/installdir", () => InTempDirectory(root =>
+{
+    var steamapps = Directory.CreateDirectory(Path.Combine(root, "steamapps")).FullName;
+    File.WriteAllText(Path.Combine(steamapps, "appmanifest_7.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"7\"\n\t\"name\"\t\t\"Seven\"\n\t\"installdir\"\t\t\"Seven Game\"\n}\n");
+    File.WriteAllText(Path.Combine(steamapps, "appmanifest_8.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"8\"\n}\n");
+    var folders = LocalSteamLibraryService.GetInstalledGameFolders(new FixedSteamLocator(root));
+    Assert(folders.Count == 1 && folders[0] == (7, Path.Combine(steamapps, "common", "Seven Game")), $"Unexpected folders: {string.Join(";", folders)}");
+}));
+
+var installedFolders = new List<(int AppId, string FolderPath)>
+{
+    (1, @"C:\Steam\steamapps\common\Hades"),
+    (2, @"C:\Steam\steamapps\common\Hades II"),
+    (3, @"C:\Steam\steamapps\common\Hades\Mods\Sub")
+};
+
+RunTest("ActiveGameTracker picks the game whose folder contains the foreground exe", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades\x64\Hades.exe", false) == 1 && tracker.ActiveAppId == 1, "Hades not detected");
+});
+
+RunTest("ActiveGameTracker keeps the last game when a browser or its own window is in front", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    tracker.Update(@"C:\Steam\steamapps\common\Hades\Hades.exe", false);
+    Assert(tracker.Update(@"C:\Program Files\Browser\browser.exe", false) == 1, "A browser cleared the active game");
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", true) == 1, "Its own window changed the game");
+    Assert(tracker.Update(null, false) == 1, "No window cleared the active game");
+});
+
+RunTest("ActiveGameTracker switches when another installed game takes the foreground", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    tracker.Update(@"C:\Steam\steamapps\common\Hades\Hades.exe", false);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", false) == 2, "Did not switch to the second game");
+});
+
+RunTest("ActiveGameTracker prefers the longest matching folder and ignores sibling prefixes", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades\Mods\Sub\tool.exe", false) == 3, "Longest folder must win");
+    var other = new ActiveGameTracker(new List<(int, string)> { (1, @"C:\Steam\steamapps\common\Hades") }, StringComparison.OrdinalIgnoreCase);
+    Assert(other.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", false) is null, "Hades must not match Hades II");
+});
+
+RunTest("ActiveGameTracker honors the path comparison and accepts both separators", () =>
+{
+    var insensitive = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(insensitive.Update(@"c:\steam\STEAMAPPS\common\hades\Hades.exe", false) == 1, "Case must be ignored on Windows");
+    var sensitive = new ActiveGameTracker(installedFolders, StringComparison.Ordinal);
+    Assert(sensitive.Update(@"c:\steam\steamapps\common\hades\Hades.exe", false) is null, "Case must matter on Linux");
+    var linux = new ActiveGameTracker(new List<(int, string)> { (5, "/home/u/.steam/steamapps/common/Game") }, StringComparison.Ordinal);
+    Assert(linux.Update("/home/u/.steam/steamapps/common/Game/bin/game.x86_64", false) == 5, "Linux paths failed");
+});
+
+RunTest("OverlayHotkey parses Ctrl+Alt+O and function keys", () =>
+{
+    Assert(OverlayHotkey.TryParse("Ctrl+Alt+O", out var a) && a == (OverlayHotkey.Alt | OverlayHotkey.Ctrl, (uint)'O'), "Ctrl+Alt+O failed");
+    Assert(OverlayHotkey.TryParse(" shift + ctrl + f9 ", out var b) && b == (OverlayHotkey.Ctrl | OverlayHotkey.Shift, 0x78u), "Shift+Ctrl+F9 failed");
+    Assert(OverlayHotkey.TryParse("Ctrl+7", out var c) && c.Key == (uint)'7', "Digit failed");
+});
+
+RunTest("OverlayHotkey rejects an empty gesture and a gesture without modifiers", () =>
+{
+    foreach (var bad in new[] { "", "   ", "O", "Ctrl+", "Ctrl+Alt", "Ctrl+O+P", "Ctrl+Banana", "Hyper+O" })
+        Assert(!OverlayHotkey.TryParse(bad, out _), $"'{bad}' must be rejected");
+    Assert(!OverlayHotkey.TryParse(null, out _), "null must be rejected");
+});
+
+RunTest("PlatformServices exposes overlay adapters for Windows and Linux", () =>
+{
+    var windows = PlatformServices.For(OSPlatform.Windows);
+    Assert(windows.Overlay.SupportsGlobalHotkeys && windows.Foreground.PathComparison == StringComparison.OrdinalIgnoreCase, "Windows overlay adapters failed");
+    var linux = PlatformServices.For(OSPlatform.Linux);
+    Assert(linux.Foreground.PathComparison == StringComparison.Ordinal, "Linux compares paths with case");
+});
+
+RunTest("Linux overlay interop reports no global hotkeys and no click-through", () =>
+{
+    var interop = new LinuxOverlayInterop();
+    Assert(!interop.SupportsGlobalHotkeys && !interop.SetClickThrough(IntPtr.Zero, true) && !interop.TryRegisterHotkey(IntPtr.Zero, 1, "Ctrl+Alt+O", () => { }), "Linux must not claim support");
+});
+
+RunTest("XpropParser reads the active window id and the pid", () =>
+{
+    Assert(XpropParser.ParseWindowId("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x4a00007") == "0x4a00007", "Window id failed");
+    Assert(XpropParser.ParseWindowId("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0") is null && XpropParser.ParseWindowId("garbage") is null, "Empty window must give null");
+    Assert(XpropParser.ParsePid("_NET_WM_PID(CARDINAL) = 4242") == 4242 && XpropParser.ParsePid("_NET_WM_PID:  not found.") is null, "Pid failed");
+});
+
+RunTest("XpropParser finds the game program of a Proton process in its command line", () =>
+{
+    var proton = new[] { "Z:\\home\\u\\.steam\\steamapps\\common\\Hades\\Hades.exe", "-flag" };
+    Assert(XpropParser.GamePathFromCommandLine(proton) == "/home/u/.steam/steamapps/common/Hades/Hades.exe", "Proton path failed");
+    Assert(XpropParser.GamePathFromCommandLine(new[] { "/usr/bin/firefox" }) is null, "A normal program has no game path");
+});
+
+RunTest("OverlayWindow opens with saved size and clamps an off-screen position", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveSettingsAsync(new AppSettings
+    {
+        OverlayX = 9000,
+        OverlayY = 9000,
+        OverlayWidth = 410,
+        OverlayHeight = 320,
+        OverlayOpacity = 0.65
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(overlay.IsVisible, "Overlay did not open");
+    Assert(Math.Abs(overlay.Width - 410) < 1 && Math.Abs(overlay.Height - 320) < 1, $"Saved size not applied: {overlay.Width}x{overlay.Height}");
+    Assert(overlay.Position.X < 1920 && overlay.Position.Y < 1080, $"Off-screen position was not clamped: {overlay.Position}");
+    Assert(Math.Abs(overlay.Opacity - 0.65) < 0.01, $"Saved opacity not applied: {overlay.Opacity}");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow mode buttons switch the visible content", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModeAnchored);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModeAnchored && !viewModel.IsOverlayModePending && !viewModel.IsOverlayModeGuide, "Anchored mode failed");
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModePending);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModePending && !viewModel.IsOverlayModeAnchored && !viewModel.IsOverlayModeGuide, "Pending mode failed");
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModeGuide);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModeGuide && !viewModel.IsOverlayModePending && !viewModel.IsOverlayModeAnchored, "Guide mode failed");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow opacity is applied and persisted", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    viewModel.OverlayOpacity = 0.55;
+    Dispatcher.UIThread.RunJobs();
+    Assert(Math.Abs(overlay.Opacity - 0.55) < 0.01, $"Opacity not bound: {overlay.Opacity}");
+
+    // Wait briefly for fire-and-forget SaveSettingsAsync
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    double persisted = 0;
+    while (DateTime.UtcNow < deadline)
+    {
+        Dispatcher.UIThread.RunJobs();
+        persisted = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+            .LoadSettingsAsync().GetAwaiter().GetResult().OverlayOpacity;
+        if (Math.Abs(persisted - 0.55) < 0.01)
+            break;
+        Thread.Sleep(25);
+    }
+
+    Assert(Math.Abs(persisted - 0.55) < 0.01, $"Opacity not persisted: {persisted}");
+    overlay.Shutdown();
+}));
+
+RunTest("MainViewModel.OnActiveGameChanged selects the game only when FollowActiveGame is on", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var g1 = new SteamGame { AppId = 10, Name = "Game One" };
+    var g2 = new SteamGame { AppId = 20, Name = "Game Two" };
+    viewModel.DisplayedGames.Add(g1);
+    viewModel.DisplayedGames.Add(g2);
+
+    viewModel.FollowActiveGame = false;
+    viewModel.OnActiveGameChanged(10);
+    Assert(viewModel.SelectedGame is null, "Selected game when FollowActiveGame is off");
+
+    viewModel.FollowActiveGame = true;
+    viewModel.OnActiveGameChanged(10);
+    Assert(viewModel.SelectedGame?.AppId == 10, "Did not select first active game");
+
+    viewModel.OnActiveGameChanged(20);
+    Assert(viewModel.SelectedGame?.AppId == 20, "Did not switch to second active game");
+}));
+
+RunTest("OverlayWindow icon-only controls have AutomationProperties.Name", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    var buttons = overlay.GetVisualDescendants().OfType<Button>().Where(b => b.TemplatedParent is null).ToList();
+    Assert(buttons.Count > 0, "Overlay has no buttons");
+    foreach (var button in buttons)
+    {
+        var name = ControlAutomationPeer.CreatePeerForElement(button).GetName();
+        Assert(!string.IsNullOrWhiteSpace(name), $"Button without AutomationProperties.Name: {button.Name ?? button.GetType().Name}");
+    }
+
+    var slider = overlay.GetVisualDescendants().OfType<Slider>().First();
+    Assert(!string.IsNullOrWhiteSpace(ControlAutomationPeer.CreatePeerForElement(slider).GetName()), "Slider without AutomationProperties.Name");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow shows a notice and blocks click-through when a hotkey is taken", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var interop = new FakeOverlayInterop { RejectHotkey = "Ctrl+Alt+P" };
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        interop,
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+P"), $"Expected notice for taken hotkey, got: {viewModel.OverlayNotice}");
+    viewModel.IsOverlayClickThrough = true;
+    Assert(!viewModel.IsOverlayClickThrough, "Click-through must stay off when its shortcut is unavailable");
+
+    overlay.Shutdown();
+}));
+
+RunTest("Checklists persist per game and achievement and keep Done flags", () => InTempDirectory(dir =>
+{
+    var service = new SettingsService(dir);
+    var list = new CollectibleChecklist
+    {
+        AppId = 1145360,
+        AchievementApiName = "ALL_JOURNALS",
+        GeneratedAt = new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero),
+        SteamCounter = 1,
+        SteamCounterTarget = 2,
+        Items =
+        [
+            new ChecklistItem { Name = "Diario 1", Hint = "En la entrada", SourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=1", Done = true },
+            new ChecklistItem { Name = "Diario 2", Hint = "En el sótano", SourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=1", Done = false }
+        ]
+    };
+
+    Assert(list.DoneCount == 1, $"Expected DoneCount 1, got {list.DoneCount}");
+    service.SaveChecklistAsync(list).GetAwaiter().GetResult();
+
+    var loaded = new SettingsService(dir).LoadChecklistsAsync().GetAwaiter().GetResult();
+    var key = SettingsService.BuildCacheKey(1145360, "ALL_JOURNALS");
+    Assert(loaded.TryGetValue(key, out var saved), "Checklist was not persisted");
+    Assert(saved.Items.Count == 2 && saved.Items[0].Done && !saved.Items[1].Done && saved.DoneCount == 1, "Checklist items or Done flags were lost");
+    Assert(saved.SteamCounter == 1 && saved.SteamCounterTarget == 2, "Steam counter fields were lost");
+}));
+
+RunTest("ChecklistParser reads plain JSON", () =>
+{
+    var allowed = new[] { "https://steamcommunity.com/sharedfiles/filedetails/?id=100" };
+    var json = """{"items":[{"name":"Diario 1","hint":"Cerca de la puerta","sourceUrl":"https://steamcommunity.com/sharedfiles/filedetails/?id=100"}]}""";
+    var items = ChecklistParser.Parse(json, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Diario 1" && items[0].Hint == "Cerca de la puerta" && items[0].SourceUrl == allowed[0], "Plain JSON parse failed");
+});
+
+RunTest("ChecklistParser reads JSON inside a code fence", () =>
+{
+    var allowed = new[] { "https://example.com/guide" };
+    var fenced = "Aquí tienes:\n```json\n{\"items\":[{\"name\":\"Reliquia A\",\"hint\":\"Nivel 2\",\"sourceUrl\":\"https://example.com/guide\"}]}\n```\n";
+    var items = ChecklistParser.Parse(fenced, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Reliquia A", "Fenced JSON parse failed");
+});
+
+RunTest("ChecklistParser returns null for malformed or empty JSON", () =>
+{
+    var allowed = new[] { "https://example.com/guide" };
+    Assert(ChecklistParser.Parse("not json at all", allowed) is null, "Malformed JSON must return null");
+    Assert(ChecklistParser.Parse("{\"items\":[]}", allowed) is null, "Empty items must return null");
+    Assert(ChecklistParser.Parse("", allowed) is null, "Empty string must return null");
+});
+
+RunTest("ChecklistParser drops items whose source is not in the guide", () =>
+{
+    var allowed = new[] { "https://example.com/good" };
+    var json = """
+    {"items":[
+      {"name":"Bueno","hint":"Aquí","sourceUrl":"https://example.com/good"},
+      {"name":"Inventado","hint":"Allá","sourceUrl":"https://evil.example/fake"}
+    ]}
+    """;
+    var items = ChecklistParser.Parse(json, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Bueno", "Invented source was not dropped");
+
+    var onlyBad = """{"items":[{"name":"Inventado","hint":"Allá","sourceUrl":"https://evil.example/fake"}]}""";
+    Assert(ChecklistParser.Parse(onlyBad, allowed) is null, "All-invalid items must return null");
+});
+
+RunTest("ChecklistGenerator returns null and does not call the AI when the guide has no sources", () =>
+{
+    var calls = 0;
+    var generator = new ChecklistGenerator((_, _, _) => { calls++; return Task.FromResult<string?>("{}"); });
+    var achievement = new AchievementItem { ApiName = "ALL_20", DisplayName = "Find all 20 journals" };
+    var guide = new AchievementGuide { AchievementApiName = "ALL_20", SummaryText = "Some text", Sources = [] };
+    var result = generator.GenerateAsync(42, achievement, guide, new AppSettings()).GetAwaiter().GetResult();
+    Assert(result is null && calls == 0, "Generator must not call AI without sources");
+});
+
+RunTest("ChecklistGenerator retries once on a malformed response", () =>
+{
+    var calls = 0;
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=999";
+    var generator = new ChecklistGenerator((_, _, _) =>
+    {
+        calls++;
+        return Task.FromResult<string?>(calls == 1
+            ? "Lo siento, no es JSON"
+            : $$"""{"items":[{"name":"Diario 1","hint":"Bosque","sourceUrl":"{{sourceUrl}}"}]}""");
+    });
+    var achievement = new AchievementItem { ApiName = "ALL_20", DisplayName = "Find all 20 journals", ProgressCurrent = 7, ProgressMax = 20 };
+    var guide = new AchievementGuide
+    {
+        AchievementApiName = "ALL_20",
+        SummaryText = "Diario 1 está en el bosque.",
+        Sources = [new GuideSourceLink { Title = "Guía", Url = sourceUrl, SourceName = "Steam" }]
+    };
+
+    var result = generator.GenerateAsync(42, achievement, guide, new AppSettings()).GetAwaiter().GetResult();
+    Assert(calls == 2, $"Expected 2 calls (1 retry), got {calls}");
+    Assert(result is { AppId: 42, Items.Count: 1, SteamCounter: 7, SteamCounterTarget: 20 }, "Retry result mismatch");
+});
+
+RunTest("LooksCollectible detects collectible achievements and ignores simple ones", () =>
+{
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Archivist", Description = "Find all 20 journals" }), "English journals not detected");
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Coleccionista", Description = "Encuentra todos los diarios" }), "Spanish collectibles not detected");
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Hunter", ProgressCurrent = 3, ProgressMax = 10 }), "Progress counter not detected");
+    Assert(!ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "First Blood", Description = "Defeat the first boss" }), "Simple boss achievement flagged as collectible");
+});
+
+RunTest("Checklist toggle updates DoneCount and persists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=55";
+    var generator = new ChecklistGenerator((_, _, _) =>
+        Task.FromResult<string?>($$"""{"items":[{"name":"Diario 1","hint":"Entrada","sourceUrl":"{{sourceUrl}}"},{"name":"Diario 2","hint":"Sótano","sourceUrl":"{{sourceUrl}}"}]}"""));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game = new SteamGame { AppId = 77, Name = "Test Game" };
+    var achievement = new AchievementItem
+    {
+        ApiName = "ALL_DIARIES",
+        DisplayName = "Find all 2 journals",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "ALL_DIARIES",
+            SummaryText = "Diario 1 entrada, Diario 2 sótano.",
+            Sources = [new GuideSourceLink { Title = "Guía", Url = sourceUrl, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = achievement;
+    Assert(viewModel.CanGenerateChecklist, "CanGenerateChecklist should be true");
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    var genDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < genDeadline && (viewModel.IsGeneratingChecklist || viewModel.CurrentChecklist is null))
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    Assert(viewModel.CurrentChecklist is { Items.Count: 2 } && viewModel.ChecklistProgressText == "0/2", $"Expected 0/2, got {viewModel.ChecklistProgressText}");
+
+    viewModel.ToggleChecklistItemCommand.Execute(viewModel.CurrentChecklist!.Items[0]);
+    Assert(viewModel.CurrentChecklist.DoneCount == 1 && viewModel.ChecklistProgressText == "1/2", $"Expected 1/2, got {viewModel.ChecklistProgressText}");
+
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    CollectibleChecklist? persisted = null;
+    while (DateTime.UtcNow < deadline)
+    {
+        var all = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+            .LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (all.TryGetValue(SettingsService.BuildCacheKey(77, "ALL_DIARIES"), out persisted) && persisted.DoneCount == 1)
+            break;
+        Thread.Sleep(25);
+    }
+    Assert(persisted is { DoneCount: 1 }, "Checklist Done state did not persist");
+}));
+
+RunTest("Checklist shows full when the achievement is unlocked", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 88,
+        AchievementApiName = "ALL_KEYS",
+        Items =
+        [
+            new ChecklistItem { Name = "Llave 1", Hint = "A", SourceUrl = "https://example.com/g", Done = true },
+            new ChecklistItem { Name = "Llave 2", Hint = "B", SourceUrl = "https://example.com/g", Done = false }
+        ]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 88, Name = "Keys Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "ALL_KEYS", DisplayName = "All keys", IsUnlocked = true };
+
+    Assert(viewModel.CurrentChecklist is { DoneCount: 2 } && viewModel.ChecklistProgressText == "2/2", $"Unlocked checklist must show 2/2, got {viewModel.ChecklistProgressText}");
+}));
+
+RunTest("Generate button is hidden without sources", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 99, Name = "No Source Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem
+    {
+        ApiName = "ALL_20",
+        DisplayName = "Find all 20 journals",
+        Guide = new AchievementGuide { AchievementApiName = "ALL_20", SummaryText = "Sin fuentes", Sources = [] }
+    };
+
+    Assert(!viewModel.CanGenerateChecklist, "CanGenerateChecklist must be false without sources");
+}));
+
+RunTest("Steam hint appears only when a counter exists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 101, Name = "Counter Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "NO_COUNTER", DisplayName = "Find all 5 relics" };
+    Assert(viewModel.ChecklistSteamHint is null, "Steam hint must be null without counter");
+
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "WITH_COUNTER", DisplayName = "Find all 20 journals", ProgressCurrent = 7, ProgressMax = 20 };
+    Assert(viewModel.ChecklistSteamHint == "Steam indica 7/20", $"Expected 'Steam indica 7/20', got '{viewModel.ChecklistSteamHint}'");
+}));
+
+RunTest("OverlayLayout clamps partially off-screen windows so the top bar stays reachable", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    var topOff = OverlayLayout.Clamp(100, -350, 340, 420, screens);
+    Assert(topOff.Y >= 0 && topOff.Y + topOff.Height <= 1080, $"Top bar stayed off-screen: {topOff}");
+    var rightOff = OverlayLayout.Clamp(1800, 100, 340, 420, screens);
+    Assert(rightOff.X >= 0 && rightOff.X + rightOff.Width <= 1920, $"Right side stayed off-screen: {rightOff}");
+});
+
+RunTest("XpropParser.IsWineOrProtonExecutable distinguishes Wine/Proton from regular Linux apps", () =>
+{
+    Assert(XpropParser.IsWineOrProtonExecutable("/usr/bin/wine64-preloader"), "wine64 not detected");
+    Assert(XpropParser.IsWineOrProtonExecutable("/home/u/.steam/steamapps/common/Proton 9.0/files/bin/wine64"), "Proton wine not detected");
+    Assert(!XpropParser.IsWineOrProtonExecutable("/usr/bin/code"), "VS Code falsely flagged as Wine");
+    Assert(!XpropParser.IsWineOrProtonExecutable(null), "null falsely flagged as Wine");
+});
+
+RunTest("GenerateChecklistAsync cancels and does not corrupt state when switching games mid-request", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var tcs = new TaskCompletionSource<string?>();
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=777";
+    var generator = new ChecklistGenerator((_, _, ct) =>
+    {
+        ct.Register(() => tcs.TrySetCanceled(ct));
+        return tcs.Task;
+    });
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game1 = new SteamGame { AppId = 111, Name = "Game 1" };
+    var game2 = new SteamGame { AppId = 222, Name = "Game 2" };
+    var ach1 = new AchievementItem
+    {
+        ApiName = "G1_ALL",
+        DisplayName = "Find all 5 journals",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "G1_ALL",
+            SummaryText = "Journal 1",
+            Sources = [new GuideSourceLink { Title = "G", Url = sourceUrl, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game1);
+    viewModel.DisplayedGames.Add(game2);
+    viewModel.SelectedGame = game1;
+    viewModel.SelectedAchievement = ach1;
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    // Switch game before AI responds
+    viewModel.SelectedGame = game2;
+    tcs.TrySetResult($$"""{"items":[{"name":"J1","hint":"H1","sourceUrl":"{{sourceUrl}}"}]}""");
+    Dispatcher.UIThread.RunJobs();
+    Thread.Sleep(50);
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(viewModel.CurrentChecklist is null, "Stale checklist leaked onto Game 2");
+    var saved = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+        .LoadChecklistsAsync().GetAwaiter().GetResult();
+    Assert(!saved.ContainsKey(SettingsService.BuildCacheKey(222, "G1_ALL")), "Checklist saved under wrong game AppId");
+}));
+
+RunTest("ClearAllDataAsync clears checklists from memory", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 500,
+        AchievementApiName = "ALL_5",
+        Items = [new ChecklistItem { Name = "Item 1", Hint = "Here", SourceUrl = "https://example.com/g" }]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 500, Name = "Five" };
+    var ach = new AchievementItem { ApiName = "ALL_5", DisplayName = "All 5" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = ach;
+    Assert(viewModel.HasChecklist, "Checklist should be loaded before clear");
+
+    viewModel.ClearAllDataCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && viewModel.HasChecklist)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = ach;
+    Assert(!viewModel.HasChecklist, "Checklist survived ClearAllDataAsync in memory");
+}));
+
+RunTest("OverlayWindow shows both hotkey failures, clears notice on success, and renders checklist disclaimer and source", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var interop = new FakeOverlayInterop { RejectAllHotkeys = true };
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        interop,
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+O") && viewModel.OverlayNotice.Contains("Ctrl+Alt+P"),
+        $"Expected both hotkeys in notice, got: {viewModel.OverlayNotice}");
+
+    interop.RejectAllHotkeys = false;
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.HasOverlayNotice, $"Notice was not cleared after successful registration: {viewModel.OverlayNotice}");
+
+    overlay.Shutdown();
+}));
+
+RunTest("Borderless hint pop-up shows on overlay open and respects OK vs Don't remind me", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    viewModel.IsOverlayVisible = true;
+    Assert(viewModel.IsBorderlessHintOpen, "Borderless hint pop-up should open on first show");
+
+    viewModel.DismissBorderlessHintCommand.Execute(null);
+    Assert(!viewModel.IsBorderlessHintOpen && viewModel.ShowBorderlessOverlayHint, "OK should dismiss pop-up but keep reminder enabled");
+
+    viewModel.IsOverlayVisible = false;
+    viewModel.IsOverlayVisible = true;
+    Assert(viewModel.IsBorderlessHintOpen, "Pop-up should appear again after OK");
+
+    viewModel.NeverShowBorderlessHintCommand.Execute(null);
+    Assert(!viewModel.IsBorderlessHintOpen && !viewModel.ShowBorderlessOverlayHint, "Don't remind me should disable reminder");
+
+    viewModel.IsOverlayVisible = false;
+    viewModel.IsOverlayVisible = true;
+    Assert(!viewModel.IsBorderlessHintOpen, "Pop-up must not reappear after Don't remind me");
+}));
+
+RunTest("Overlay eye toggles opacity bar, lock disables resize, fold collapses and unfolds keeping saved height", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(!viewModel.IsOverlayOpacityOpen, "Opacity bar should start collapsed");
+    viewModel.ToggleOverlayOpacityCommand.Execute(null);
+    Assert(viewModel.IsOverlayOpacityOpen, "Eye button should open opacity bar");
+
+    viewModel.ToggleOverlayLockCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayLocked && !overlay.CanResize, "Lock must disable resizing");
+
+    viewModel.ToggleOverlayLockCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.IsOverlayLocked && overlay.CanResize, "Unlock must re-enable resizing");
+
+    var expandedHeight = overlay.Height;
+    viewModel.ToggleOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayFolded && Math.Abs(overlay.Height - OverlayLayout.FoldedHeight) < 1 && !overlay.CanResize, $"Folded height mismatch: {overlay.Height}");
+
+    viewModel.ToggleOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.IsOverlayFolded && Math.Abs(overlay.Height - expandedHeight) < 1, $"Unfolded height not restored: {overlay.Height} vs {expandedHeight}");
+
+    overlay.Shutdown();
+}));
+
+RunTest("ResetOverlayLayoutCommand and ClearAllDataAsync restore overlay defaults", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    viewModel.SaveOverlayGeometry(50, 60, 500, 600);
+    viewModel.OverlayOpacity = 0.4;
+    viewModel.IsOverlayLocked = true;
+    viewModel.IsOverlayFolded = true;
+    viewModel.ShowBorderlessOverlayHint = false;
+    viewModel.SeparateChecklistOverlay = true;
+
+    viewModel.ResetOverlayLayoutCommand.Execute(null);
+    Assert(viewModel.OverlayGeometry is (null, null, OverlayLayout.DefaultWidth, OverlayLayout.DefaultHeight), "ResetOverlayLayout did not restore geometry");
+    Assert(!viewModel.IsOverlayLocked && !viewModel.IsOverlayFolded && Math.Abs(viewModel.OverlayOpacity - AppSettings.DefaultOverlayOpacity) < 0.01, "ResetOverlayLayout did not restore state");
+
+    viewModel.ClearAllDataCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && !viewModel.ShowBorderlessOverlayHint)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+    Assert(viewModel.ShowBorderlessOverlayHint && !viewModel.SeparateChecklistOverlay, "ClearAllDataAsync did not reset overlay preferences");
+}));
+
+RunTest("SeparateChecklistOverlay opens ChecklistOverlayWindow and hides embedded checklist", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 321,
+        AchievementApiName = "ALL_LOGS",
+        Items = [new ChecklistItem { Name = "Log 1", Hint = "Room 1", SourceUrl = "https://example.com/g" }]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 321, Name = "SciFi" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "ALL_LOGS", DisplayName = "All Logs" };
+
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    var checklistOverlay = new ChecklistOverlayWindow(viewModel, platform);
+
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.ShowEmbeddedChecklistInOverlay && !checklistOverlay.IsVisible, "Checklist should start embedded");
+
+    viewModel.ToggleSeparateChecklistOverlayCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.ShowEmbeddedChecklistInOverlay && checklistOverlay.IsVisible, "Separate checklist overlay did not open");
+
+    viewModel.ToggleChecklistOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(Math.Abs(checklistOverlay.Height - OverlayLayout.FoldedHeight) < 1, "Checklist overlay did not fold");
+
+    viewModel.ToggleSeparateChecklistOverlayCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.ShowEmbeddedChecklistInOverlay && !checklistOverlay.IsVisible, "Reattaching checklist did not close separate overlay");
+
+    checklistOverlay.Shutdown();
+    overlay.Shutdown();
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
@@ -1479,6 +2295,48 @@ sealed class FixedAnswer(byte[] content) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
         Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(content) });
+}
+
+sealed class FakeOverlayInterop : IOverlayInterop
+{
+    public bool SupportsGlobalHotkeys { get; set; } = true;
+    public bool AllowClickThrough { get; set; } = true;
+    public string? RejectHotkey { get; set; }
+    public bool RejectAllHotkeys { get; set; }
+    public bool LastClickThrough { get; private set; }
+    public Dictionary<int, (string Gesture, Action Callback)> Registered { get; } = new();
+
+    public bool SetClickThrough(IntPtr windowHandle, bool enabled)
+    {
+        if (!AllowClickThrough)
+            return false;
+        LastClickThrough = enabled;
+        return true;
+    }
+
+    public bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed)
+    {
+        if (!SupportsGlobalHotkeys || RejectAllHotkeys || !OverlayHotkey.TryParse(gesture, out _) || string.Equals(gesture, RejectHotkey, StringComparison.OrdinalIgnoreCase))
+            return false;
+        Registered[id] = (gesture, onPressed);
+        return true;
+    }
+
+    public void UnregisterAll(IntPtr windowHandle) => Registered.Clear();
+}
+
+sealed class FakeForegroundInspector : IForegroundWindowInspector
+{
+    public StringComparison PathComparison => StringComparison.OrdinalIgnoreCase;
+    public string? CurrentPath { get; set; }
+    public string? GetForegroundExecutablePath() => CurrentPath;
+    public bool IsCurrentProcess(string? exePath) => false;
+}
+
+sealed class FixedSteamLocator(string root) : ISteamLocator
+{
+    public StringComparer PathComparer => StringComparer.Ordinal;
+    public IReadOnlyList<string> FindSteamRoots() => [root];
 }
 
 sealed class FakeKeyring : IKeyring

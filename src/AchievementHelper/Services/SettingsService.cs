@@ -24,6 +24,7 @@ public sealed class SettingsService
     private readonly string _guidesCachePath;
     private readonly string _libraryCachePath;
     private readonly string _notesPath;
+    private readonly string _checklistsPath;
     private readonly ISecretProtector _secrets;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
 
@@ -41,6 +42,7 @@ public sealed class SettingsService
         _guidesCachePath = Path.Combine(_baseDir, "guides_cache.json");
         _libraryCachePath = Path.Combine(_baseDir, "library_cache.json");
         _notesPath = Path.Combine(_baseDir, "achievement_notes.json");
+        _checklistsPath = Path.Combine(_baseDir, "checklists.json");
     }
 
     /// <summary>Only the language, which is needed before the first window opens.</summary>
@@ -120,7 +122,28 @@ public sealed class SettingsService
                 OpenAiApiKey = openAiKey,
                 OpenAiModel = settings.OpenAiModel,
                 OllamaEndpoint = settings.OllamaEndpoint,
-                OllamaModel = settings.OllamaModel
+                OllamaModel = settings.OllamaModel,
+                OverlayX = settings.OverlayX,
+                OverlayY = settings.OverlayY,
+                OverlayWidth = settings.OverlayWidth,
+                OverlayHeight = settings.OverlayHeight,
+                OverlayOpacity = settings.OverlayOpacity,
+                OverlayMode = settings.OverlayMode,
+                OverlayClickThrough = settings.OverlayClickThrough,
+                OverlayLocked = settings.OverlayLocked,
+                OverlayFolded = settings.OverlayFolded,
+                FollowActiveGame = settings.FollowActiveGame,
+                ShowBorderlessOverlayHint = settings.ShowBorderlessOverlayHint,
+                ToggleOverlayHotkey = settings.ToggleOverlayHotkey,
+                ClickThroughHotkey = settings.ClickThroughHotkey,
+                SeparateChecklistOverlay = settings.SeparateChecklistOverlay,
+                ChecklistOverlayX = settings.ChecklistOverlayX,
+                ChecklistOverlayY = settings.ChecklistOverlayY,
+                ChecklistOverlayWidth = settings.ChecklistOverlayWidth,
+                ChecklistOverlayHeight = settings.ChecklistOverlayHeight,
+                ChecklistOverlayOpacity = settings.ChecklistOverlayOpacity,
+                ChecklistOverlayLocked = settings.ChecklistOverlayLocked,
+                ChecklistOverlayFolded = settings.ChecklistOverlayFolded
             };
             var json = JsonSerializer.Serialize(toStore, JsonOptions);
             await WriteFileAsync(_settingsPath, json, ct).ConfigureAwait(false);
@@ -204,6 +227,15 @@ public sealed class SettingsService
                 notes[key] = note;
         }, ct);
 
+    public Task<Dictionary<string, CollectibleChecklist>> LoadChecklistsAsync(CancellationToken ct = default) =>
+        LoadEntriesAsync<CollectibleChecklist>(_checklistsPath, ct);
+
+    public Task SaveChecklistAsync(CollectibleChecklist list, CancellationToken ct = default) =>
+        UpdateEntriesAsync<CollectibleChecklist>(_checklistsPath, checklists =>
+        {
+            checklists[BuildCacheKey(list.AppId, list.AchievementApiName)] = list;
+        }, ct);
+
     private async Task<Dictionary<string, T>> LoadEntriesAsync<T>(string path, CancellationToken ct)
     {
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
@@ -276,7 +308,7 @@ public sealed class SettingsService
         {
             if (!Directory.Exists(_baseDir))
                 return;
-            foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath })
+            foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath, _checklistsPath })
             {
                 foreach (var suffix in new[] { string.Empty, TemporarySuffix, BackupSuffix })
                     File.Delete(path + suffix);

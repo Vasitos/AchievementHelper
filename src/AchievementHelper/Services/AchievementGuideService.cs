@@ -34,6 +34,10 @@ public sealed class AchievementGuideService
 
     public Task<IReadOnlyList<string>> ListAiModelsAsync(AppSettings settings, CancellationToken ct) => _aiSummarizer.ListModelsAsync(settings, ct);
 
+    /// <summary>Exposes the 90-second AI client so collectible checklists reuse the same timeout and providers.</summary>
+    public Task<string?> AskAiAsync(AppSettings settings, string prompt, CancellationToken ct = default) =>
+        _aiSummarizer.AskAsync(settings, prompt, ct);
+
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,
@@ -160,11 +164,13 @@ public sealed class AchievementGuideService
         }
 
         var fallbackLinks = BuildFallbackLinks(game, achievement);
+        var rawText = summaryBuilder.ToString().Trim();
         var result = new AchievementGuide
         {
             AchievementApiName = achievement.ApiName,
             Language = L.Language,
-            SummaryText = summaryBuilder.ToString().Trim(),
+            SummaryText = rawText,
+            RawSourceText = rawText,
             Sources = sources,
             FallbackSearchLinks = fallbackLinks,
             ImageUrls = imageUrls,
