@@ -106,8 +106,16 @@
                     <StackPanel Spacing="6" IsVisible="{Binding HasChecklist}">
                         <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
-                                   Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
-                        <ItemsControl ItemsSource="{Binding CurrentChecklist.Items}">
+                                   Text="{Binding ChecklistSourceNotice}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBox Text="{Binding ChecklistFilterText}"
+                                     AutomationProperties.Name="{l:T 'Filtrar checklist'}"
+                                     PlaceholderText="{l:T 'Filtrar por nombre o zona...'}" />
+                            <CheckBox Grid.Column="1" VerticalAlignment="Center"
+                                      Content="{l:T 'Solo pendientes'}"
+                                      IsChecked="{Binding ShowOnlyPendingChecklistItems, Mode=TwoWay}" />
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding FilteredChecklistItems}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="m:ChecklistItem">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2">
@@ -116,10 +124,12 @@
                                                   CommandParameter="{Binding}"
                                                   AutomationProperties.Name="{Binding Name}" />
                                         <StackPanel Grid.Column="1" Spacing="1">
+                                            <TextBlock Classes="caption accent" Text="{Binding Area}" IsVisible="{Binding HasArea}" TextWrapping="Wrap" />
                                             <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
-                                            <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                                         </StackPanel>
                                         <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                IsVisible="{Binding HasSourceUrl}"
                                                 ctrl:Icon.Data="{StaticResource IconExternal}"
                                                 Theme="{StaticResource LinkButtonTheme}"
                                                 ToolTip.Tip="{Binding SourceUrl}"
@@ -129,6 +139,23 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        <StackPanel Spacing="4" IsVisible="{Binding HasChecklistReferenceLinks}" Margin="0,4,0,0">
+                            <TextBlock Classes="caption" Text="{l:T 'Guías, mapas y enlaces de ubicación'}" />
+                            <ItemsControl ItemsSource="{Binding ChecklistReferenceLinks}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:GuideSourceLink">
+                                        <Button Classes="small" Theme="{StaticResource SecondaryButtonTheme}" HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Left" Margin="0,0,0,4"
+                                                ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                ToolTip.Tip="{Binding Url}"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                CommandParameter="{Binding Url}">
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

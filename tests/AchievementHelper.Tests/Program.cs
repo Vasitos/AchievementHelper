@@ -2271,6 +2271,329 @@ RunTest("OverlayWindow never calls SetClickThrough while click-through stays off
     overlay.Shutdown();
 }));
 
+RunTest("StructuredChecklistExtractor extracts all 72 collectibles across sections with direct section links and no AI", () =>
+{
+    var sections = new List<ChecklistSourceSection>();
+    for (int zone = 1; zone <= 3; zone++)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int n = 1; n <= 24; n++)
+        {
+            var idx = (zone - 1) * 24 + n;
+            sb.AppendLine($"#{idx} - Trinador {idx}: En la sala {n} de la zona {zone}");
+        }
+
+        sections.Add(new ChecklistSourceSection(
+            "Atomic Heart - Todos los 72 trinadores",
+            $"Zona {zone}",
+            $"https://steamcommunity.com/sharedfiles/filedetails/?id=12345#sec{zone}",
+            sb.ToString()));
+    }
+
+    var aiCalls = 0;
+    var generator = new ChecklistGenerator((_, _, _) => { aiCalls++; return Task.FromResult<string?>("{}"); });
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Oídos ardientes", Description = "Encuentra todos los trinadores", ProgressCurrent = 12, ProgressMax = 72 };
+    var refs = new List<GuideSourceLink>
+    {
+        new() { Title = "Guía completa de 72 trinadores", Url = "https://steamcommunity.com/sharedfiles/filedetails/?id=12345", SourceName = "Steam" },
+        new() { Title = "Mapa interactivo", Url = "https://mapgenie.io/atomic-heart", SourceName = "MapGenie" }
+    };
+
+    // Works even with AI turned off!
+    var result = generator.GenerateFromBundleAsync(668580, ach, new ChecklistSourceBundle(sections, refs), new AppSettings { AiProvider = AiGuideSummarizer.ProviderNone }).GetAwaiter().GetResult();
+    Assert(aiCalls == 0, "Structured 72-item guide should not need AI calls");
+    Assert(result is { Items.Count: 72, UsedAi: false, ReferenceLinks.Count: 2 }, $"Expected 72 items & 2 refs, got {result?.Items.Count} / {result?.ReferenceLinks.Count}");
+    Assert(result!.Items[0].Area == "Zona 1" && result.Items[0].SourceUrl.EndsWith("#sec1"), $"First item mismatch: {result.Items[0].Area} | {result.Items[0].SourceUrl}");
+    Assert(result.Items[71].Area == "Zona 3" && result.Items[71].SourceUrl.EndsWith("#sec3"), $"Last item mismatch: {result.Items[71].Area} | {result.Items[71].SourceUrl}");
+});
+
+RunTest("ChecklistParser recovers complete items when an AI JSON response is truncated mid-array", () =>
+{
+    var url = "https://example.com/guide";
+    var truncated = """{"items":[{"name":"Diario 1","area":"Inicio","hint":"Mesa","sourceUrl":"https://example.com/guide"},{"name":"Diario 2","area":"Torre","hint":"Piso 2","sourceUrl":"https://example.com/guide"},{"name":"Diario 3","hint":"Cortado a mitad...""";
+    var items = ChecklistParser.Parse(truncated, [url]);
+    Assert(items is { Count: 2 } && items[0].Area == "Inicio" && items[1].Name == "Diario 2", $"Truncated recovery failed: {items?.Count}");
+});
+
+RunTest("ChecklistGenerator.ExtractSubjectKeywords extracts collectible subjects from descriptions", () =>
+{
+    var es = ChecklistGenerator.ExtractSubjectKeywords(new AchievementItem { DisplayName = "Oídos ardientes", Description = "Encuentra todos los trinadores en la Instalación 3826" });
+    Assert(es.Contains("trinadores", StringComparer.OrdinalIgnoreCase), $"Expected 'trinadores', got: {string.Join(", ", es)}");
+
+    var en = ChecklistGenerator.ExtractSubjectKeywords(new AchievementItem { DisplayName = "Burning Ears", Description = "Find all 72 Chirpers" });
+    Assert(en.Contains("Chirpers", StringComparer.OrdinalIgnoreCase), $"Expected 'Chirpers', got: {string.Join(", ", en)}");
+});
+
+RunTest("MainViewModel allows checklists on multi-step story achievements and filters items by area/pending", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var url = "https://steamcommunity.com/sharedfiles/filedetails/?id=888";
+    var generator = new ChecklistGenerator((_, _, _) =>
+        Task.FromResult<string?>($$"""{"items":[{"name":"Paso 1: Salvar a la doctora","area":"Acto 1","hint":"Elige ayudar","sourceUrl":"{{url}}"},{"name":"Paso 2: Abrir la bóveda","area":"Acto 2","hint":"Usa el código 451","sourceUrl":"{{url}}"}]}"""));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game = new SteamGame { AppId = 777, Name = "Story Game" };
+    // Non-collectible story/decision achievement!
+    var storyAch = new AchievementItem
+    {
+        ApiName = "GOOD_ENDING",
+        DisplayName = "El buen final",
+        Description = "Toma las decisiones correctas para el final verdadero",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "GOOD_ENDING",
+            SummaryText = "En el Acto 1 salva a la doctora y en el Acto 2 abre la bóveda con 451.",
+            Sources = [new GuideSourceLink { Title = "Guía de finales", Url = url, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = storyAch;
+    Assert(viewModel.CanGenerateChecklist, "CanGenerateChecklist should be true for story/decision achievements too");
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && (viewModel.IsGeneratingChecklist || viewModel.CurrentChecklist is null))
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    Assert(viewModel.CurrentChecklist is { Items.Count: 2 }, "Story steps checklist was not generated");
+    viewModel.ChecklistFilterText = "Acto 2";
+    Assert(viewModel.FilteredChecklistItems.Count == 1 && viewModel.FilteredChecklistItems[0].Name.Contains("Paso 2"), "Area filter failed");
+
+    viewModel.ChecklistFilterText = string.Empty;
+    viewModel.ToggleChecklistItemCommand.Execute(viewModel.CurrentChecklist!.Items[0]);
+    viewModel.ShowOnlyPendingChecklistItems = true;
+    Assert(viewModel.FilteredChecklistItems.Count == 1 && !viewModel.FilteredChecklistItems[0].Done, "Pending-only filter failed");
+
+    // Wait for the background SaveChecklistAsync write to finish before InTempDirectory deletes the folder on Linux.
+    var saveDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < saveDeadline)
+    {
+        var saved = settingsService.LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (saved.TryGetValue(SettingsService.BuildCacheKey(777, "GOOD_ENDING"), out var c) && c.DoneCount == 1)
+            break;
+        Thread.Sleep(20);
+    }
+}));
+
+RunTest("StructuredChecklistExtractor rejects mixed 100% guide TOC summaries and filters strictly to target collectible", () =>
+{
+    // Exact structure from Atomic Heart's 100% guide screenshot
+    var mixedSections = new List<ChecklistSourceSection>
+    {
+        new("100% Achievement Guide", "Introduction:", "https://steamcommunity.com/sharedfiles/filedetails/?id=1#intro",
+            "1. Story Related\n(19)\n2. Collectable\n(15)\n3. Kill\n(5)\n4. Miscellaneous\n(3)"),
+        new("100% Achievement Guide", "Part 01: Welcome to Facility 3826", "https://steamcommunity.com/sharedfiles/filedetails/?id=1#p1",
+            "1. NG\nChelomey City - Prologue, Vavilov\n2. Burning Ears\n7/72\n3. Necromancers\n2/53\n4. Weapons\n3/12\n5. Blueprints\n5/63\n6. Scanners\n3/38\n7. Achievements\n3/69")
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all Chirpers", ProgressMax = 72 };
+    var context = ChecklistGenerator.BuildExtractionContext(ach, ["The Necromancer", "Gold Rush"]);
+    var extracted = StructuredChecklistExtractor.Extract(mixedSections, context);
+    Assert(extracted.Count == 0, $"Mixed TOC summary lines should be rejected, got {extracted.Count}: {string.Join(", ", extracted.Select(i => i.Name))}");
+});
+
+RunTest("StructuredChecklistExtractor isolates target sub-section items in mixed guides and enriches generic names with area", () =>
+{
+    var mixedSection = new List<ChecklistSourceSection>
+    {
+        new("Walkthrough Guide", "Laboratorio de energía:", "https://steamcommunity.com/sharedfiles/filedetails/?id=2#lab",
+            "Trinadores:\n1. Bienvenido al laboratorio - Sobre el escritorio principal\n2. Trinador - Detrás del generador izquierdo\nNecromancers:\n1. Cadáver del pasillo - Habla con el cuerpo junto a la puerta\n2. Cadáver de la oficina - En el segundo piso\nWeapons:\n1. Kalash - En el cofre azul")
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Oídos ardientes", DisplayNameEnglish = "Burning Ears", Description = "Encuentra todos los trinadores" };
+    var context = ChecklistGenerator.BuildExtractionContext(ach, ["The Necromancer", "Weapons"]);
+    var extracted = StructuredChecklistExtractor.Extract(mixedSection, context);
+
+    Assert(extracted.Count == 2, $"Expected only the 2 Trinadores, got {extracted.Count}: {string.Join(" | ", extracted.Select(i => i.Name))}");
+    Assert(extracted[0].Area == "Laboratorio de energía" && extracted[0].Name.Contains("Bienvenido al laboratorio"), $"First item mismatch: {extracted[0].Name}");
+    Assert(extracted[1].Name.Contains("Laboratorio de energía", StringComparison.OrdinalIgnoreCase), $"Generic name should be enriched with zone: {extracted[1].Name}");
+});
+
+RunTest("AchievementGuideService.IsDedicatedGuideForTarget distinguishes dedicated collectible guides from 100% omnibus guides", () =>
+{
+    var terms = new[] { "Burning Ears", "Chirpers", "trinadores" };
+    Assert(AchievementGuideService.IsDedicatedGuideForTarget("Atomic Heart - All 72 Chirpers Locations", terms), "Dedicated Chirpers guide not recognized");
+    Assert(AchievementGuideService.IsDedicatedGuideForTarget("Todos los trinadores (Burning Ears)", terms), "Spanish dedicated guide not recognized");
+    Assert(!AchievementGuideService.IsDedicatedGuideForTarget("100% Achievement Guide (All 82 Achievements)", terms), "100% omnibus guide falsely marked dedicated");
+    Assert(!AchievementGuideService.IsDedicatedGuideForTarget("100% Guide + Burning Ears + Necromancer + Weapons", terms), "Mixed 100% guide falsely marked dedicated");
+});
+
+RunTest("ChecklistGenerator.DetectExpectedCount reads total from guide summary or description", () =>
+{
+    var ach = new AchievementItem { DisplayName = "Burning Ears", Description = "Find all Chirpers" };
+    var guide = new AchievementGuide { SummaryText = "• Encuentra todos los Chirpers.\n• El logro requiere localizar un total de 72 Chirpers." };
+    Assert(ChecklistGenerator.DetectExpectedCount(ach, guide) == 72, $"Expected 72, got {ChecklistGenerator.DetectExpectedCount(ach, guide)}");
+    Assert(ChecklistGenerator.DetectExpectedCount(new AchievementItem { Description = "Collect 76 gold coins" }) == 76, "Expected 76");
+});
+
+RunTest("WebGuideHtmlParser extracts all 72 PowerPyx/Wiki Chirpers and StructuredChecklistExtractor prefers it over an 8-item DLC guide", () =>
+{
+    var sb = new System.Text.StringBuilder();
+    sb.Append("<html><head><title>Atomic Heart All 72 Chirper Locations</title></head><body><article>");
+    sb.Append("<h2>Vavilov Complex</h2>");
+    for (int i = 1; i <= 72; i++)
+        sb.Append($"<h3>Chirper #{i}/72 - Audio Log {i}</h3><p>Found on desk {i} inside room {i}.</p>");
+    sb.Append("</article></body></html>");
+
+    var webSections = WebGuideHtmlParser.ExtractSections(sb.ToString(), "https://www.powerpyx.com/atomic-heart-all-chirper-locations/");
+    var dlcSection = new ChecklistSourceSection("Trapped in Limbo", "Chirpers", "https://steamcommunity.com/sharedfiles/filedetails/?id=999#c",
+        "1. Training Course\nOn island\n2. Storms\nUnder palm\n3. Wellspring\nNear pushers", IsDedicatedGuide: false);
+
+    var combined = new List<ChecklistSourceSection> { dlcSection };
+    combined.AddRange(webSections);
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all Chirpers" };
+    var ctx = ChecklistGenerator.BuildExtractionContext(ach);
+    var items = StructuredChecklistExtractor.Extract(combined, ctx);
+
+    Assert(items.Count == 72, $"Expected 72 Chirpers from web guide (beating 3-item DLC guide), got {items.Count}");
+    Assert(items[0].Name.Contains("Audio Log 1") && items[0].Hint.Contains("desk 1"), $"First web item mismatch: {items[0].Name} | {items[0].Hint}");
+    Assert(items[71].Name.Contains("Audio Log 72"), $"Last web item mismatch: {items[71].Name}");
+});
+
+RunTest("WebGuideHtmlParser extracts collectible rows from HTML wiki tables cleanly", () =>
+{
+    var html = """
+    <html><head><title>BioShock Audio Diaries</title></head><body><main>
+      <h2>Medical Pavilion</h2>
+      <table>
+        <tr><td>1</td><td>New Year's Eve Alone</td><td>Kashmir Restaurant, upstairs table</td></tr>
+        <tr><td>2</td><td>Hole in the Bathroom Wall</td><td>Ladies restroom, near the sink</td></tr>
+      </table>
+    </main></body></html>
+    """;
+    var sections = WebGuideHtmlParser.ExtractSections(html, "https://bioshock.fandom.com/wiki/Audio_Diaries");
+    var items = StructuredChecklistExtractor.Extract(sections);
+    Assert(items.Count == 2, $"Expected 2 table items, got {items.Count}");
+    Assert(items[0].Area == "Medical Pavilion" && items[0].Name == "#1 — New Year's Eve Alone" && items[0].Hint.Contains("Kashmir"), $"Row 1 mismatch: {items[0].Area} | {items[0].Name} | {items[0].Hint}");
+    Assert(items[1].Name == "#2 — Hole in the Bathroom Wall" && items[1].Hint.Contains("sink"), $"Row 2 mismatch: {items[1].Name} | {items[1].Hint}");
+});
+
+RunTest("StructuredChecklistExtractor sorts sequential items numerically and avoids repeating long lines in Hint", () =>
+{
+    var sec = new List<ChecklistSourceSection>
+    {
+        new("Guide", "Lab", "https://example.com/g#1",
+            "45. Corner after the elevator. Look behind the red crate next to the door to pick it up before leaving the room.\n" +
+            "2. Desk by the window\n" +
+            "1. Entrance table", IsDedicatedGuide: true)
+    };
+    var items = StructuredChecklistExtractor.Extract(sec);
+    Assert(items.Count == 3 && items[0].Name.StartsWith("#1 ") && items[1].Name.StartsWith("#2 ") && items[2].Name.StartsWith("#45 "),
+        $"Items not sorted numerically: {string.Join(" | ", items.Select(i => i.Name))}");
+    Assert(!items[2].Hint.StartsWith("Corner after the elevator", StringComparison.OrdinalIgnoreCase),
+        $"Hint duplicated Name prefix: Name='{items[2].Name}' Hint='{items[2].Hint}'");
+});
+
+RunTest("StructuredChecklistExtractor fuses complementary guides into a complete 72-item checklist", () =>
+{
+    var sb1 = new System.Text.StringBuilder();
+    for (int i = 1; i <= 40; i++)
+        sb1.AppendLine($"#{i} - Chirper {i}: In area A room {i}");
+
+    var sb2 = new System.Text.StringBuilder();
+    for (int i = 35; i <= 72; i++)
+        sb2.AppendLine($"#{i} - Chirper {i}: Detailed location in area B room {i} behind the desk");
+
+    var sections = new List<ChecklistSourceSection>
+    {
+        new("Guide Part 1", "Vavilov", "https://steamcommunity.com/sharedfiles/filedetails/?id=101#s1", sb1.ToString(), IsDedicatedGuide: true),
+        new("Guide Part 2", "VDNH", "https://www.ign.com/wikis/atomic-heart/Chirpers_-_VDNH", sb2.ToString(), IsDedicatedGuide: true)
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all 72 Chirpers", ProgressMax = 72 };
+    var ctx = ChecklistGenerator.BuildExtractionContext(ach);
+    var items = StructuredChecklistExtractor.Extract(sections, ctx);
+
+    Assert(items.Count == 72, $"Expected fused 72 items, got {items.Count}");
+    Assert(items[0].Name.StartsWith("#1 ") && items[0].SourceUrl.Contains("id=101"), "Item #1 should come from Guide 1");
+    Assert(items[71].Name.StartsWith("#72 ") && items[71].SourceUrl.Contains("ign.com"), "Item #72 should come from Guide 2");
+});
+
+RunTest("WebGuideHtmlParser.ExtractSubGuideLinks discovers JSON-escaped IGN zone sub-pages", () =>
+{
+    var ignSnippet = """
+    <script>{"html":"\u003ca href=\"https://www.ign.com/wikis/atomic-heart/Chirpers_-_Vavilov_Complex\"\u003eChirpers: Vavilov Complex\u003c/a\u003e \u003ca href=\"https://www.ign.com/wikis/atomic-heart/Chirpers_-_VDNH\"\u003eChirpers: VDNH\u003c/a\u003e \u003ca href=\"https://other.example/Chirpers\"\u003eExternal\u003c/a\u003e"}</script>
+    """;
+    var links = WebGuideHtmlParser.ExtractSubGuideLinks(ignSnippet, "https://www.ign.com/wikis/atomic-heart/Chirpers", ["Chirpers"]);
+    Assert(links.Count == 2 && links[0].EndsWith("Chirpers_-_Vavilov_Complex") && links[1].EndsWith("Chirpers_-_VDNH"),
+        $"Sub-guide extraction failed: {string.Join(" | ", links)}");
+});
+
+RunTest("ChecklistGenerator.MergePreservingProgress keeps Done flags when regenerating or importing", () =>
+{
+    var existing = new CollectibleChecklist
+    {
+        AppId = 668580,
+        AchievementApiName = "BURNING_EARS",
+        Items = [new ChecklistItem { Name = "#1 — Chirper 1", Hint = "Old", SourceUrl = "https://a.com", Done = true }]
+    };
+    var incoming = new CollectibleChecklist
+    {
+        AppId = 668580,
+        AchievementApiName = "BURNING_EARS",
+        Items =
+        [
+            new ChecklistItem { Name = "#1 — Chirper 1 (Updated)", Hint = "New", SourceUrl = "https://b.com", Done = false },
+            new ChecklistItem { Name = "#2 — Chirper 2", Hint = "Room 2", SourceUrl = "https://b.com", Done = false }
+        ]
+    };
+    var merged = ChecklistGenerator.MergePreservingProgress(existing, incoming, appendOnly: false);
+    Assert(merged.Items.Count == 2 && merged.Items[0].Done && !merged.Items[1].Done, "Done flag was not preserved across merge");
+});
+
+RunTest("MainViewModel.AddManualChecklistItemCommand adds custom items and persists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 900, Name = "Custom Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "CUSTOM", DisplayName = "Custom Steps" };
+
+    viewModel.NewChecklistItemText = "Hablar con el mercader antes del capítulo 3";
+    viewModel.AddManualChecklistItemCommand.Execute(null);
+    Assert(viewModel.HasChecklist && viewModel.CurrentChecklist!.Items.Count == 1 && viewModel.NewChecklistItemText.Length == 0, "Manual item was not added");
+
+    var saveDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < saveDeadline)
+    {
+        var saved = settingsService.LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (saved.TryGetValue(SettingsService.BuildCacheKey(900, "CUSTOM"), out var c) && c.Items.Count == 1)
+            break;
+        Thread.Sleep(20);
+    }
+}));
+
+RunTest("WebGuideHtmlParser builds Fandom MediaWiki API URLs and parses clean JSON HTML", () =>
+{
+    var apiUrl = WebGuideHtmlParser.TryBuildFandomApiUrl("https://outlast.fandom.com/wiki/Documents");
+    Assert(apiUrl == "https://outlast.fandom.com/api.php?action=parse&page=Documents&prop=text&format=json", $"Unexpected Fandom API URL: {apiUrl}");
+    Assert(WebGuideHtmlParser.TryBuildFandomApiUrl("https://www.ign.com/wikis/atomic-heart/Chirpers") is null, "Non-Fandom URL must return null");
+
+    var json = """{"parse":{"text":{"*":"<h2>Hospital</h2><ul><li>Patient File - Reception desk</li></ul>"}}}""";
+    var html = WebGuideHtmlParser.ExtractMediaWikiParsedHtml(json);
+    Assert(html is not null && html.Contains("Patient File"), "MediaWiki JSON parse failed");
+});
+
+RunTest("StructuredChecklistExtractor extracts bulleted lists from dedicated guides", () =>
+{
+    var sections = new List<ChecklistSourceSection>
+    {
+        new("Outlast Documents", "Hospital", "https://outlast.fandom.com/wiki/Documents",
+            "• Patient File — On the reception desk\n• Security Log — Inside the guard office\n• Doctor Note — Next to the operating table",
+            IsDedicatedGuide: true)
+    };
+    var items = StructuredChecklistExtractor.Extract(sections);
+    Assert(items.Count == 3 && items[0].Area == "Hospital" && items[0].Name.Contains("Patient File") && items[0].Hint.Contains("reception"),
+        $"Bulleted extraction failed: {items.Count}");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

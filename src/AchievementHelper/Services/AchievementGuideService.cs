@@ -38,6 +38,190 @@ public sealed class AchievementGuideService
     public Task<string?> AskAiAsync(AppSettings settings, string prompt, CancellationToken ct = default) =>
         _aiSummarizer.AskAsync(settings, prompt, ct);
 
+    /// <summary>
+    /// Harvests full, untruncated Steam Community Guide sections and public web/wiki guide pages
+    /// for a collectible, power, or multi-step achievement so checklists can cover 72–300+ items.
+    /// </summary>
+    public async Task<ChecklistSourceBundle> HarvestChecklistSourcesAsync(
+        SteamGame game, AchievementItem achievement, AchievementGuide guide, CancellationToken ct = default)
+    {
+        var candidateNames = BuildCandidateNames(achievement);
+        var subjectKeywords = ChecklistGenerator.ExtractSubjectKeywords(achievement);
+        var matchTerms = candidateNames.Concat(subjectKeywords).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var expectedCount = ChecklistGenerator.DetectExpectedCount(achievement, guide);
+        var primarySubject = subjectKeywords.FirstOrDefault() ?? (achievement.HasDifferentEnglishName ? achievement.DisplayNameEnglish : achievement.DisplayName);
+
+        var guideUrls = new List<string>();
+        var steamQueries = (expectedCount is int cnt && !string.IsNullOrWhiteSpace(primarySubject) ? new[] { $"{cnt} {primarySubject}" } : Array.Empty<string>())
+            .Concat(subjectKeywords).Concat(candidateNames.Take(2)).Distinct(StringComparer.OrdinalIgnoreCase).Take(4);
+
+        foreach (var q in steamQueries)
+        {
+            if (guideUrls.Count >= 6) break;
+            var hits = (await SearchSteamGuidesAsync(game.AppId, q, ct).ConfigureAwait(false))
+                .Where(h => !IsUnrelatedDlcGuide(h.Title, achievement))
+                .OrderByDescending(h => IsDedicatedGuideForTarget(h.Title, matchTerms))
+                .ThenByDescending(h => expectedCount is int c && h.Title.Contains(c.ToString(), StringComparison.Ordinal))
+                .Take(3);
+            foreach (var hit in hits)
+                if (StripFragment(hit.Url) is var u && !guideUrls.Contains(u, StringComparer.OrdinalIgnoreCase)) guideUrls.Add(u);
+        }
+
+        foreach (var src in guide.Sources)
+            if (StripFragment(src.Url) is var u && u.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase)
+                && !IsUnrelatedDlcGuide(src.Title, achievement) && !guideUrls.Contains(u, StringComparer.OrdinalIgnoreCase))
+                guideUrls.Add(u);
+
+        var details = new List<ParsedGuideDetail>();
+        foreach (var url in guideUrls.Take(5))
+            if (await FetchAndParseGuideAsync(url, ct).ConfigureAwait(false) is { Sections.Count: > 0 } d && !IsUnrelatedDlcGuide(d.Title, achievement))
+                details.Add(d);
+        if (_masterGuidesByApp.TryGetValue(game.AppId, out var masters))
+            details.AddRange(masters.Where(m => !IsUnrelatedDlcGuide(m.Title, achievement) && !details.Any(d => d.BaseUrl.Equals(m.BaseUrl, StringComparison.OrdinalIgnoreCase))));
+
+        var dedicated = details.Where(d => IsDedicatedGuideForTarget(d.Title, matchTerms)).ToList();
+        var sections = new List<ChecklistSourceSection>();
+        var references = new List<GuideSourceLink>();
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var detail in dedicated.Count > 0 ? dedicated : details)
+            if (AppendSteamGuideSections(detail, IsDedicatedGuideForTarget(detail.Title, matchTerms), matchTerms, sections, seenUrls))
+                references.Add(new GuideSourceLink { Title = detail.Title, Url = detail.BaseUrl, SourceName = L.T("Guía de Steam Community"), IsDirectReference = true });
+
+        var webQuery = expectedCount is int exp ? $"{game.Name} all {exp} {primarySubject} locations guide" : $"{game.Name} all {primarySubject} locations guide";
+        var webHits = await SearchDuckDuckGoAsync(webQuery, ct).ConfigureAwait(false);
+        foreach (var hit in webHits.Take(4))
+            references.Add(new GuideSourceLink { Title = hit.Title, Url = hit.Url, SourceName = string.IsNullOrWhiteSpace(hit.Domain) ? L.T("Búsqueda Web / Wiki") : hit.Domain, IsDirectReference = true });
+
+        var steamCount = StructuredChecklistExtractor.Extract(sections, ChecklistGenerator.BuildExtractionContext(achievement)).Count;
+        if (expectedCount is int target ? steamCount < (int)(target * 0.7) : steamCount < 5)
+        {
+            foreach (var hit in webHits.Where(h => !IsUnrelatedDlcGuide(h.Title, achievement) && IsFetchableWebGuideUrl(h.Url)).OrderByDescending(h => ScoreWebGuideDomain(h.Domain)).Take(3))
+                await AppendWebPageWithSubPagesAsync(hit.Url, hit.Title, matchTerms, sections, ct).ConfigureAwait(false);
+        }
+
+        if (sections.Count == 0)
+        {
+            var raw = string.IsNullOrWhiteSpace(guide.RawSourceText) ? guide.SummaryText : guide.RawSourceText;
+            var fallbackUrl = guide.Sources.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.Url))?.Url ?? guide.FallbackSearchLinks.FirstOrDefault()?.Url ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(raw) && !string.IsNullOrWhiteSpace(fallbackUrl))
+                sections.Add(new ChecklistSourceSection(achievement.DisplayName, string.Empty, fallbackUrl, raw));
+        }
+
+        references.AddRange(guide.Sources);
+        references.Add(new GuideSourceLink { Title = L.T("Buscar mapa y ubicaciones: {0}", primarySubject), Url = $"https://duckduckgo.com/?q={Uri.EscapeDataString($"\"{game.Name}\" \"{primarySubject}\" all locations map guide")}", SourceName = L.T("Mapa / Ubicaciones"), IsDirectReference = false });
+        references.Add(new GuideSourceLink { Title = L.T("Buscar videoguía: {0}", primarySubject), Url = $"https://www.youtube.com/results?search_query={Uri.EscapeDataString($"{game.Name} {primarySubject} all locations guide")}", SourceName = "YouTube", IsDirectReference = false });
+        return new ChecklistSourceBundle(sections, references.Where(r => !string.IsNullOrWhiteSpace(r.Url)).DistinctBy(r => r.Url, StringComparer.OrdinalIgnoreCase).Take(8).ToList());
+    }
+
+    public async Task<ChecklistSourceBundle?> HarvestChecklistFromUrlAsync(string url, AchievementItem achievement, CancellationToken ct = default)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return null;
+
+        var cleanUrl = StripFragment(uri.AbsoluteUri);
+        var sections = new List<ChecklistSourceSection>();
+        var refs = new List<GuideSourceLink> { new() { Title = uri.Host, Url = cleanUrl, SourceName = uri.Host, IsDirectReference = true } };
+
+        if (cleanUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase))
+        {
+            if (await FetchAndParseGuideAsync(cleanUrl, ct).ConfigureAwait(false) is { } detail)
+            {
+                refs[0] = new GuideSourceLink { Title = detail.Title, Url = detail.BaseUrl, SourceName = L.T("Guía de Steam Community"), IsDirectReference = true };
+                AppendSteamGuideSections(detail, isDedicated: true, [], sections, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            }
+        }
+        else
+        {
+            var matchTerms = BuildCandidateNames(achievement).Concat(ChecklistGenerator.ExtractSubjectKeywords(achievement)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            await AppendWebPageWithSubPagesAsync(cleanUrl, uri.Host, matchTerms, sections, ct).ConfigureAwait(false);
+        }
+
+        return sections.Count > 0 ? new ChecklistSourceBundle(sections, refs) : null;
+    }
+
+    private static bool AppendSteamGuideSections(ParsedGuideDetail detail, bool isDedicated, IReadOnlyList<string> matchTerms, List<ChecklistSourceSection> dest, HashSet<string> seenUrls)
+    {
+        var added = false;
+        foreach (var sec in detail.Sections)
+        {
+            if (string.IsNullOrWhiteSpace(sec.CleanText) || StructuredChecklistExtractor.IsBoilerplateSectionTitle(sec.Title)) continue;
+            if (!isDedicated && !matchTerms.Any(t => t.Length >= 4 && (sec.Title.Contains(t, StringComparison.OrdinalIgnoreCase) || sec.CleanText.Contains(t, StringComparison.OrdinalIgnoreCase)))) continue;
+            var secUrl = string.IsNullOrWhiteSpace(sec.SectionId) ? detail.BaseUrl : $"{detail.BaseUrl}#{sec.SectionId}";
+            if (seenUrls.Add(secUrl)) { dest.Add(new ChecklistSourceSection(detail.Title, sec.Title, secUrl, sec.CleanText, isDedicated)); added = true; }
+        }
+        return added;
+    }
+
+    private async Task AppendWebPageWithSubPagesAsync(string url, string fallbackTitle, IReadOnlyList<string> matchTerms, List<ChecklistSourceSection> dest, CancellationToken ct)
+    {
+        var html = await FetchPublicWebGuideHtmlAsync(url, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(html)) return;
+        dest.AddRange(WebGuideHtmlParser.ExtractSections(html, url, fallbackTitle));
+        foreach (var subUrl in WebGuideHtmlParser.ExtractSubGuideLinks(html, url, matchTerms).Take(6))
+            if (await FetchPublicWebGuideHtmlAsync(subUrl, ct).ConfigureAwait(false) is { Length: > 0 } subHtml)
+                dest.AddRange(WebGuideHtmlParser.ExtractSections(subHtml, subUrl, fallbackTitle));
+    }
+
+    private static string StripFragment(string? url) => string.IsNullOrWhiteSpace(url) ? string.Empty : (url.IndexOf('#') is int i and >= 0 ? url[..i] : url).Trim();
+
+    public static bool IsDedicatedGuideForTarget(string? guideTitle, IReadOnlyList<string> matchTerms) =>
+        !string.IsNullOrWhiteSpace(guideTitle)
+        && !guideTitle.Contains("100%", StringComparison.OrdinalIgnoreCase)
+        && !guideTitle.Contains("All Achievements", StringComparison.OrdinalIgnoreCase)
+        && !guideTitle.Contains("Todos los logros", StringComparison.OrdinalIgnoreCase)
+        && matchTerms.Any(t => t.Length >= 4 && guideTitle.Contains(t, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsUnrelatedDlcGuide(string? guideTitle, AchievementItem a)
+    {
+        if (string.IsNullOrWhiteSpace(guideTitle)) return false;
+        if ((!string.IsNullOrWhiteSpace(a.DisplayName) && a.DisplayName.Length >= 4 && guideTitle.Contains(a.DisplayName, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(a.DisplayNameEnglish) && a.DisplayNameEnglish.Length >= 4 && guideTitle.Contains(a.DisplayNameEnglish, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        var text = $"{a.DisplayName} {a.DisplayNameEnglish} {a.Description}";
+        return !text.Contains("DLC", StringComparison.OrdinalIgnoreCase)
+               && (guideTitle.Contains("DLC", StringComparison.OrdinalIgnoreCase)
+                   || (guideTitle.Contains("Limbo", StringComparison.OrdinalIgnoreCase) && !text.Contains("Limbo", StringComparison.OrdinalIgnoreCase))
+                   || (guideTitle.Contains("Annihilation Instinct", StringComparison.OrdinalIgnoreCase) && !text.Contains("Annihilation", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsFetchableWebGuideUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+        && !new[] { "youtube.com", "youtu.be", "reddit.com", "twitter.com", "x.com", "tiktok.com", "twitch.tv", "store.steampowered.com" }
+            .Any(h => uri.Host.Contains(h, StringComparison.OrdinalIgnoreCase));
+
+    private static int ScoreWebGuideDomain(string? domain) => domain switch
+    {
+        null or "" => 0,
+        _ when domain.Contains("powerpyx", StringComparison.OrdinalIgnoreCase) => 100,
+        _ when domain.Contains("fandom.com", StringComparison.OrdinalIgnoreCase) || domain.Contains("wiki", StringComparison.OrdinalIgnoreCase) => 90,
+        _ when domain.Contains("ign.com", StringComparison.OrdinalIgnoreCase) => 85,
+        _ when domain.Contains("game8", StringComparison.OrdinalIgnoreCase) || domain.Contains("gamesradar", StringComparison.OrdinalIgnoreCase) => 80,
+        _ when domain.Contains("trueachievements", StringComparison.OrdinalIgnoreCase) || domain.Contains("truesteamachievements", StringComparison.OrdinalIgnoreCase) => 75,
+        _ when domain.Contains("polygon.com", StringComparison.OrdinalIgnoreCase) || domain.Contains("eurogamer", StringComparison.OrdinalIgnoreCase) => 70,
+        _ => 30
+    };
+
+    private async Task<string?> FetchPublicWebGuideHtmlAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+            if (WebGuideHtmlParser.TryBuildFandomApiUrl(url) is { } apiUrl)
+            {
+                using var apiResp = await _steamService.Http.GetAsync(apiUrl, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+                if (apiResp.IsSuccessStatusCode && !(apiResp.Content.Headers.ContentLength > 2_000_000)
+                    && WebGuideHtmlParser.ExtractMediaWikiParsedHtml(await apiResp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false)) is { Length: > 0 } parsed)
+                    return parsed;
+            }
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9,es;q=0.8");
+            using var resp = await _steamService.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode && !(resp.Content.Headers.ContentLength > 2_000_000) ? await resp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false) : null;
+        }
+        catch when (!ct.IsCancellationRequested) { return null; }
+    }
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,

@@ -621,10 +621,10 @@
                                                                      TextWrapping="Wrap" />
                                             </Border>
 
-                                            <!-- Collectible Checklist -->
+                                            <!-- Collectible / Multi-Step Checklist -->
                                             <StackPanel Spacing="8" IsVisible="{Binding CanGenerateChecklist}">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <Button Classes="small" Content="{l:T 'Generar checklist'}"
+                                                    <Button Classes="small" Content="{Binding ChecklistButtonLabel}"
                                                             ctrl:Icon.Data="{StaticResource IconList}"
                                                             Theme="{StaticResource SecondaryButtonTheme}"
                                                             Command="{Binding GenerateChecklistCommand}" />
@@ -645,20 +645,36 @@
                                                     </DockPanel>
                                                     <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
                                                     <TextBlock Classes="caption" TextWrapping="Wrap"
-                                                               Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
-                                                    <ItemsControl ItemsSource="{Binding CurrentChecklist.Items}">
+                                                               Text="{Binding ChecklistSourceNotice}" />
+                                                    <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                                                               IsVisible="{Binding HasChecklistCoverageNotice}"
+                                                               Text="{Binding ChecklistCoverageNotice}" />
+
+                                                    <!-- Filter bar for large lists (e.g. 72+ collectibles) -->
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <TextBox Text="{Binding ChecklistFilterText}"
+                                                                 AutomationProperties.Name="{l:T 'Filtrar checklist'}"
+                                                                 PlaceholderText="{l:T 'Filtrar por nombre o zona...'}" />
+                                                        <CheckBox Grid.Column="1" VerticalAlignment="Center"
+                                                                  Content="{l:T 'Solo pendientes'}"
+                                                                  IsChecked="{Binding ShowOnlyPendingChecklistItems, Mode=TwoWay}" />
+                                                    </Grid>
+
+                                                    <ItemsControl ItemsSource="{Binding FilteredChecklistItems}">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate x:DataType="m:ChecklistItem">
-                                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,2">
+                                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,3">
                                                                     <CheckBox IsChecked="{Binding Done, Mode=OneWay}"
                                                                               Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleChecklistItemCommand}"
                                                                               CommandParameter="{Binding}"
                                                                               AutomationProperties.Name="{Binding Name}" />
                                                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                                        <TextBlock Classes="caption accent" Text="{Binding Area}" IsVisible="{Binding HasArea}" TextWrapping="Wrap" />
                                                                         <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
-                                                                        <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                                                        <TextBlock Classes="caption" Text="{Binding Hint}" IsVisible="{Binding HasHint}" TextWrapping="Wrap" />
                                                                     </StackPanel>
                                                                     <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                                            IsVisible="{Binding HasSourceUrl}"
                                                                             ctrl:Icon.Data="{StaticResource IconExternal}"
                                                                             Theme="{StaticResource LinkButtonTheme}"
                                                                             ToolTip.Tip="{Binding SourceUrl}"
@@ -668,6 +684,59 @@
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
+
+                                                    <!-- Merge from any Steam or Web guide URL & add custom step -->
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
+                                                        <TextBox Text="{Binding ImportChecklistUrlInput}"
+                                                                 AutomationProperties.Name="{l:T 'Pegar enlace de guía para fusionar'}"
+                                                                 PlaceholderText="{l:T 'Pegar URL de otra guía (Steam, Wiki, PowerPyx) para fusionar...'}" />
+                                                        <Button Grid.Column="1" Classes="small" Content="{l:T 'Importar URL'}"
+                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                Command="{Binding ImportChecklistFromUrlCommand}" />
+                                                    </Grid>
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                        <TextBox Text="{Binding NewChecklistItemText}"
+                                                                 AutomationProperties.Name="{l:T 'Añadir ítem o paso manual'}"
+                                                                 PlaceholderText="{l:T 'Añadir ítem o paso manualmente...'}" />
+                                                        <Button Grid.Column="1" Classes="small" Content="{l:T 'Añadir'}"
+                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                Command="{Binding AddManualChecklistItemCommand}" />
+                                                    </Grid>
+
+                                                    <!-- Reference links (full guides, maps, video walkthroughs) -->
+                                                    <StackPanel Spacing="4" IsVisible="{Binding HasChecklistReferenceLinks}" Margin="0,6,0,0">
+                                                        <TextBlock Classes="caption" Text="{l:T 'Guías, mapas y enlaces de ubicación'}" />
+                                                        <WrapPanel ItemSpacing="6" LineSpacing="6">
+                                                            <ItemsControl ItemsSource="{Binding ChecklistReferenceLinks}">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <WrapPanel ItemSpacing="6" LineSpacing="6" />
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate x:DataType="m:GuideSourceLink">
+                                                                        <StackPanel Orientation="Horizontal" Spacing="2">
+                                                                            <Button Classes="small"
+                                                                                    ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                    ToolTip.Tip="{Binding Url}"
+                                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                                    CommandParameter="{Binding Url}">
+                                                                                <TextBlock Text="{Binding Title}" MaxWidth="190" TextTrimming="CharacterEllipsis" />
+                                                                            </Button>
+                                                                            <Button Classes="small" Content="+"
+                                                                                    IsVisible="{Binding IsDirectReference}"
+                                                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                    AutomationProperties.Name="{l:T 'Extraer y fusionar ítems desde esta guía'}"
+                                                                                    ToolTip.Tip="{l:T 'Extraer y fusionar ítems desde esta guía'}"
+                                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ImportReferenceLinkCommand}"
+                                                                                    CommandParameter="{Binding Url}" />
+                                                                        </StackPanel>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </WrapPanel>
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </Border>
 
