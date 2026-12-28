@@ -224,6 +224,8 @@ RunTest("SteamGuideHtmlParser extracts guide search results, dedicated sections,
     var dedicated = SteamGuideHtmlParser.FindAchievementExcerptsInGuide(parsed, new[] { "Leyenda Oculta" });
     Assert(dedicated.Count == 1, "Expected dedicated section match");
     Assert(dedicated[0].SourceUrl == "https://steamcommunity.com/sharedfiles/filedetails/?id=123456789#1001", "Section anchor URL mismatch");
+    var idLast = SteamGuideHtmlParser.ParseGuideDetailSections(guideHtml.Replace("id=\"1001\" class=\"subSection detailBox\"", "class=\"subSection detailBox\" id=\"1001\""), "https://x/?id=1");
+    Assert(idLast.Sections is [{ SectionId: "1001" }, { SectionId: "1002" }], "The id after the class was lost");
     Assert(dedicated[0].ExcerptText.Contains("templo norte", StringComparison.OrdinalIgnoreCase), "Excerpt text mismatch");
 
     var inline = SteamGuideHtmlParser.FindAchievementExcerptsInGuide(parsed, new[] { "Primer Paso" });
@@ -289,7 +291,8 @@ RunTest("AiGuideSummarizer builds and parses Gemini & Ollama JSON payloads", () 
     var hiddenPrompt = AiGuideSummarizer.BuildPrompt(
         new SteamGame { AppId = 1245620, Name = "ELDEN RING" },
         new AchievementItem { ApiName = "ACH_SECRET", DisplayName = "Señor del Círculo", DisplayNameEnglish = "Elden Lord", IsHidden = true, Description = "" },
-        string.Empty);
+        "Vence al jefe final.");
+    Assert(hiddenPrompt.Contains("Vence al jefe final.") && hiddenPrompt.Contains(AiGuideSummarizer.NoAnswer) && !hiddenPrompt.Contains("complétalo"), "The AI must answer only from the sources");
     Assert(!hiddenPrompt.Contains("consulta la guía", StringComparison.OrdinalIgnoreCase), "Prompt should not include UI hidden-achievement placeholder");
     Assert(hiddenPrompt.Contains("ignora por completo si en Steam figura como logro oculto", StringComparison.OrdinalIgnoreCase), "Prompt should instruct AI to ignore hidden status");
 });
@@ -762,7 +765,7 @@ RunTest("AchievementGuideService asks again after a cancelled or failed load", (
         if (mode == "fail")
             throw new HttpRequestException("offline");
         // Only the general guides answer: they are the ones that were lost.
-        return url.Contains("id=77") ? detail : url.Contains("searchText=logros") || url.Contains("requiredtags") ? list : "";
+        return url.Contains("id=77") ? detail : (url.Contains("searchText=logros") || url.Contains("searchText=achievement&")) && url.Contains("browsefilter=") ? list : "";
     }));
     var guides = new AchievementGuideService(steam, new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))));
     Task<AchievementGuide> Open(CancellationToken ct = default) => guides.GetGuideForAchievementAsync(new SteamGame { AppId = 5, Name = "Juego" }, new AchievementItem { ApiName = "GOLD", DisplayName = "Oro" }, ct: ct);
@@ -778,6 +781,16 @@ RunTest("AchievementGuideService asks again after a cancelled or failed load", (
     Assert(!Open().GetAwaiter().GetResult().HasExtractedContent, "Without a connection there is no guide");
     mode = "ok";
     Assert(Open().GetAwaiter().GetResult() is { HasExtractedContent: true } guide && guide.SummaryText.Contains("herrero"), "The guides of the game were lost until the app closes");
+
+    int requests = 0;
+    var busy = new AchievementGuideService(new SteamService(new FakeSteam((url, _) =>
+    {
+        if (url.Contains("duckduckgo"))
+            return Task.FromResult("");
+        requests++;
+        throw new HttpRequestException("busy", null, System.Net.HttpStatusCode.TooManyRequests);
+    })), new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))));
+    Assert(busy.GetGuideForAchievementAsync(new SteamGame { AppId = 6, Name = "Juego" }, new AchievementItem { ApiName = "B", DisplayName = "B" }).GetAwaiter().GetResult() is { Notice.Length: > 0 } && requests == 1, $"The app must wait when Steam asks for it ({requests})");
 }));
 
 RunTest("RemoteImage only loads http and https addresses", () =>
@@ -1037,12 +1050,21 @@ RunTest("AI is on for a new user, stays off when removed and is asked again afte
     AchievementGuide Open(AppSettings ai) => new AchievementGuideService(new SteamService(new EmptySteam()), settings, new HttpClient(handler))
         .GetGuideForAchievementAsync(new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, aiSettings: ai).GetAwaiter().GetResult();
 
-    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, AiNotice.Length: > 0 }, "A failure must keep the guide");
+    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, Notice.Length: > 0 }, "A failure must keep the guide");
     handler.Status = 200;
     handler.Body = """{ "choices": [ { "message": { "content": "Resumen" } } ] }""";
     Assert(Open(fresh) is { SummaryText: "Resumen", IsAiEnhanced: true, AiFailed: false, Sources.Count: 1 }, "The AI was not asked again");
     handler.Url = null;
     Assert(Open(fresh).SummaryText == "Resumen" && handler.Url is null, "A finished summary must come from the cache");
+
+    void Save(AchievementGuide guide) => settings.SaveGuideToCacheAsync(620, guide with { AchievementApiName = "A", Language = L.Language, HasExtractedContent = true }).GetAwaiter().GetResult();
+    Save(new AchievementGuide { SummaryText = "Pasos", AiFailed = true });
+    handler.Body = """{ "choices": [ { "message": { "content": "SIN_DATOS" } } ] }""";
+    Assert(Open(fresh) is { SummaryText: "Pasos", IsAiEnhanced: false, AiFailed: false, Notice.Length: > 0 }, "Without an answer in the sources, their text must stay");
+    // Summaries of older versions can have invented steps.
+    Save(new AchievementGuide { SummaryText = "Inventado", IsAiEnhanced = true });
+    handler.Url = null;
+    Assert(Open(fresh) is { HasExtractedContent: false, IsAiEnhanced: false } guide && guide.SummaryText != "Inventado" && handler.Url is null, "Without sources the AI must not be asked");
 }));
 
 RunTest("AiGuideSummarizer reads the models of every service", () =>

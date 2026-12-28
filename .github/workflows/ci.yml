@@ -59,6 +59,13 @@ jobs:
         shell: pwsh
         run: ./scripts/package.ps1 -Version 0.0.0
 
+      - name: Check the winget manifests
+        shell: pwsh
+        run: |
+          ./scripts/winget.ps1 -Version 0.0.1 -Sha256 (Get-FileHash dist/AchievementHelper-Setup-x64.exe).Hash
+          winget validate --manifest dist/winget --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget validate failed ($LASTEXITCODE)" }
+
       - name: Install silently and check the installed app
         shell: pwsh
         run: |

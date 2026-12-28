@@ -18,7 +18,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
   - `Services/SteamArtwork.cs`: address of the pictures of newer games, asked by `RemoteImage` when the usual one gives 404.
   - `Services/LocalSteamLibraryService.cs`, `SteamStatsFileParser.cs`: accounts, games and achievements from the Steam client files. Used when Steam gives nothing online (no key, private profile).
   - `Services/AchievementGuideService.cs`: builds a guide from Steam Community guides and web results.
-  - `Services/AiGuideSummarizer.cs`: optional summary with OpenRouter, any OpenAI-compatible service, Gemini or Ollama.
+  - `Services/AiGuideSummarizer.cs`: optional summary, only from the text of the sources, with OpenRouter, any OpenAI-compatible service, Gemini or Ollama.
   - `Services/SettingsService.cs`: settings, caches and notes, in the folder given by `AppPaths`.
   - `Services/Platform/`: everything that depends on the system. `PlatformServices` picks the Windows or Linux adapters.
     - `ISecretProtector`: DPAPI on Windows; AES-GCM on Linux, with its key in the libsecret keyring or a `0600` file.
@@ -33,6 +33,7 @@ Guide for AI coding agents and contributors. The app and the website are in Span
 - `scripts/package.ps1`, `packaging/windows/installer.iss`: portable `.exe`, Inno Setup installer and Linux `.tar.gz` (packed by `pack-linux.ps1`).
 - `scripts/check-linux.sh`: publishes the Linux app and starts it under Xvfb.
 - `docs/web/`: static website, no build step.
+- `README.md` (English) and `README.es.md`: keep both in step. Their demos are in `docs/media/`, outside the website, because they show artwork of real games.
 
 ## Rules
 
@@ -80,6 +81,7 @@ semantic-release owns versions, tags and GitHub releases. Never create a tag or 
 
 - `ci.yml`: pull requests, except website-only and docs-only ones. Tests on both systems, every download, a Windows install-and-start check and a Linux start check.
 - `release.yml`: pushes to `main`, except those that only touch the website, docs or workflows. Tests on both systems and a Linux start check, then semantic-release. The tag is pushed only after packaging succeeds.
+- `winget.yml`: `release.yml` starts it after a release. Sends the manifests of `packaging/winget/` to `microsoft/winget-pkgs`, only if the `WINGET_TOKEN` secret exists. `scripts/winget.ps1` fills their version and hash; keep `0.0.0` in the files.
 - `pages.yml`: checks `docs/web/` on pull requests and deploys it from `main`.
 - A website-only change must never build the app. Add any new website file outside `docs/` to the `paths-ignore` of `ci.yml` and `release.yml`, and to `paths` in `pages.yml`.
 

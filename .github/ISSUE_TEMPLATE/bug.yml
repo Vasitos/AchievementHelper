@@ -1,0 +1,28 @@
+name: Bug report / Informar de un fallo
+description: Something does not work / Algo no funciona
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Write in English or Spanish. Do not paste your API keys. / Escribe en inglés o español. No pegues tus claves de API.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect? / ¿Qué pasa y qué esperabas?
+      description: Add the steps, the game and a screenshot if you can. / Añade los pasos, el juego y una captura si puedes.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version / Versión de la app
+      placeholder: 1.8.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System / Sistema
+      options: [Windows 11, Windows 10, Linux, Steam Deck]
+    validations:
+      required: true

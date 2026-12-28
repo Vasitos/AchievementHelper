@@ -1,0 +1,39 @@
+name: winget
+
+# release.yml starts it after each release. Run it by hand to send a version again.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version, such as 1.9.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Send to microsoft/winget-pkgs
+    runs-on: windows-latest # wingetcreate only runs on Windows
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version }}
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Fill the manifests and open the pull request
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+            '::notice::Nothing was sent: the repository has no WINGET_TOKEN secret.'
+            exit 0
+          }
+          $sums = (Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION/SHA256SUMS.txt").Content
+          if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+          if ($sums -notmatch '(?m)^([0-9a-f]{64})  AchievementHelper-Setup-x64\.exe\r?$') { throw 'The release has no hash for the installer' }
+          ./scripts/winget.ps1 -Version $env:VERSION -Sha256 $Matches[1]
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe submit --no-open --prtitle "Vasitos.AchievementHelper version $env:VERSION" dist/winget
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate failed ($LASTEXITCODE)" }

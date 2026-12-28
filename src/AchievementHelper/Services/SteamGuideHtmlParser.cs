@@ -31,7 +31,7 @@ public static partial class SteamGuideHtmlParser
     [GeneratedRegex(@"<div\b[^>]*class\s*=\s*[""'][^""']*workshopItemTitle[^""']*[""'][^>]*>(?<title>.*?)</div>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex WorkshopTitleRegex();
 
-    [GeneratedRegex(@"<div\b(?:[^>]*?\bid\s*=\s*[""'](?<id>[^""']*)[""'])?[^>]*?\bclass\s*=\s*[""'][^""']*\bsubSection\b[^""']*[""'][^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    [GeneratedRegex(@"<div\b(?=[^>]*?\bclass\s*=\s*[""'][^""']*\bsubSection\b)(?:[^>]*?\bid\s*=\s*[""'](?<id>[^""']*)[""'])?[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex SubSectionOpenRegex();
 
     [GeneratedRegex(@"<div\b[^>]*class\s*=\s*[""'][^""']*\bsubSectionTitle\b[^""']*[""'][^>]*>(?<title>.*?)</div>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: Vasitos.AchievementHelper
+PackageVersion: 0.0.0
+InstallerType: inno
+Scope: user
+UpgradeBehavior: install
+# The app updates itself, so "winget upgrade --all" leaves it alone.
+RequireExplicitUpgrade: true
+ProductCode: io.vasitos.achievement-helper_is1
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Vasitos/AchievementHelper/releases/download/v0.0.0/AchievementHelper-Setup-x64.exe
+    InstallerSha256: '0000000000000000000000000000000000000000000000000000000000000000'
+ManifestType: installer
+ManifestVersion: 1.10.0

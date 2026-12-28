@@ -1,0 +1,14 @@
+name: Feature request / Proponer una mejora
+description: An idea for the app / Una idea para la app
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do that you can't today? / ¿Qué quieres hacer que hoy no puedes?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How would you like it to work? / ¿Cómo te gustaría que funcionara?

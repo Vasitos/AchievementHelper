@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using AchievementHelper.Localization;
@@ -19,6 +20,7 @@ public sealed class AchievementGuideService
     private readonly ConcurrentDictionary<string, ParsedGuideDetail> _parsedGuideCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<int, SemaphoreSlim> _appGuideLocks = new();
     private Dictionary<string, AchievementGuide>? _persistedCache;
+    private long _steamPausedUntil;
 
     public AchievementGuideService(SteamService steamService, SettingsService settingsService, HttpClient? aiHttp = null)
     {
@@ -42,7 +44,7 @@ public sealed class AchievementGuideService
         _persistedCache ??= await _settingsService.LoadGuidesCacheAsync(ct).ConfigureAwait(false);
 
         var cacheKey = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
-        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language)
+        if (!forceRefresh && _persistedCache.TryGetValue(cacheKey, out var cached) && cached.Language == L.Language && (cached.AiUsedOnlySources || !cached.IsAiEnhanced))
             return cached.AiFailed ? await SummarizeAndSaveAsync(cached, cacheKey, game, achievement, aiSettings, ct).ConfigureAwait(false) : cached;
 
         var candidateNames = BuildCandidateNames(achievement);
@@ -169,25 +171,31 @@ public sealed class AchievementGuideService
             FetchedAt = DateTimeOffset.Now,
             HasExtractedContent = hasExtracted
         };
+        // Not saved: the guides of Steam are missing.
+        if (IsSteamPaused && topExcerpts.Count == 0)
+            return result with { Notice = L.T("Steam recibió muchas peticiones y pide esperar. Vuelve a buscar esta guía en un minuto.") };
         return await SummarizeAndSaveAsync(result, cacheKey, game, achievement, aiSettings, ct).ConfigureAwait(false);
     }
 
     private async Task<AchievementGuide> SummarizeAndSaveAsync(
         AchievementGuide guide, string cacheKey, SteamGame game, AchievementItem achievement, AppSettings? aiSettings, CancellationToken ct)
     {
-        if (aiSettings is not null)
+        // Without sources the AI would answer from memory and invent the steps.
+        if (aiSettings is not null && guide.HasExtractedContent)
         {
             try
             {
                 var aiSummary = await _aiSummarizer.TrySummarizeGuideAsync(
-                    aiSettings, game, achievement, guide.HasExtractedContent ? guide.SummaryText : string.Empty, ct).ConfigureAwait(false);
-                if (aiSummary is not null)
-                    guide = guide with { SummaryText = aiSummary, HasExtractedContent = true, IsAiEnhanced = true, AiFailed = false, AiNotice = null };
+                    aiSettings, game, achievement, guide.SummaryText, ct).ConfigureAwait(false);
+                if (aiSummary?.Contains(AiGuideSummarizer.NoAnswer, StringComparison.Ordinal) == true)
+                    guide = guide with { AiFailed = false, Notice = L.T("Las fuentes no explican este logro con claridad, así que la IA no lo resumió. Abre los enlaces.") };
+                else if (aiSummary is not null)
+                    guide = guide with { SummaryText = aiSummary, IsAiEnhanced = true, AiUsedOnlySources = true, AiFailed = false, Notice = null };
             }
             catch (AiSummaryException ex)
             {
                 // The guide without AI is still useful.
-                guide = guide with { AiFailed = true, AiNotice = ex.Message };
+                guide = guide with { AiFailed = true, Notice = ex.Message };
             }
         }
 
@@ -198,6 +206,24 @@ public sealed class AchievementGuideService
         }
 
         return guide;
+    }
+
+    private bool IsSteamPaused => Environment.TickCount64 < Interlocked.Read(ref _steamPausedUntil);
+
+    /// <summary>Steam limits the requests of each connection. More of them would only make the wait longer.</summary>
+    private async Task<string> GetSteamPageAsync(string url, CancellationToken ct)
+    {
+        if (IsSteamPaused)
+            throw new HttpRequestException("Steam asked to wait", null, HttpStatusCode.TooManyRequests);
+        try
+        {
+            return await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            Interlocked.Exchange(ref _steamPausedUntil, Environment.TickCount64 + 60_000);
+            throw;
+        }
     }
 
     private async Task<List<ParsedGuideDetail>> GetOrLoadMasterGuidesAsync(int appId, CancellationToken ct)
@@ -214,8 +240,8 @@ public sealed class AchievementGuideService
 
             var urls = new[]
             {
-                $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsesort=toprated",
-                $"https://steamcommunity.com/app/{appId}/guides/?browsesort=toprated&requiredtags%5B%5D=Achievements"
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(L.AchievementsSearchWord)}&browsefilter=toprated",
+                $"https://steamcommunity.com/app/{appId}/guides/?searchText=achievement&browsefilter=toprated"
             };
 
             var guideHits = new List<SteamGuideSearchResult>();
@@ -224,8 +250,10 @@ public sealed class AchievementGuideService
             {
                 try
                 {
-                    var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
-                    guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html));
+                    var html = await GetSteamPageAsync(url, ct).ConfigureAwait(false);
+                    // Two of each language. A guide of every achievement helps more than a popular one about something else.
+                    guideHits.AddRange(SteamGuideHtmlParser.ParseGuideSearchResults(html)
+                        .OrderByDescending(g => g.Title.Contains("100%", StringComparison.Ordinal)).Take(2));
                 }
                 catch when (!ct.IsCancellationRequested)
                 {
@@ -234,7 +262,7 @@ public sealed class AchievementGuideService
             }
 
             var topGuides = new List<ParsedGuideDetail>();
-            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId).Take(3))
+            foreach (var hit in guideHits.DistinctBy(g => g.PublishedFileId))
             {
                 var detail = await FetchAndParseGuideAsync(hit.Url, ct).ConfigureAwait(false);
                 failed |= detail is null;
@@ -257,8 +285,8 @@ public sealed class AchievementGuideService
     {
         try
         {
-            var url = $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(query)}&browsesort=toprated";
-            var html = await _steamService.Http.GetStringAsync(url, ct).ConfigureAwait(false);
+            var url = $"https://steamcommunity.com/app/{appId}/guides/?searchText={Uri.EscapeDataString(query)}&browsefilter=toprated";
+            var html = await GetSteamPageAsync(url, ct).ConfigureAwait(false);
             return SteamGuideHtmlParser.ParseGuideSearchResults(html);
         }
         catch when (!ct.IsCancellationRequested)
@@ -274,7 +302,7 @@ public sealed class AchievementGuideService
 
         try
         {
-            var html = await _steamService.Http.GetStringAsync(guideUrl, ct).ConfigureAwait(false);
+            var html = await GetSteamPageAsync(guideUrl, ct).ConfigureAwait(false);
             var parsed = SteamGuideHtmlParser.ParseGuideDetailSections(html, guideUrl);
             _parsedGuideCache[guideUrl] = parsed;
             return parsed;

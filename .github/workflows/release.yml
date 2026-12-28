@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # starts winget.yml after a release
 
 concurrency:
   group: release
