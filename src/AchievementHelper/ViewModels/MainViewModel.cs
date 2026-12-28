@@ -1642,6 +1642,7 @@ public sealed partial class MainViewModel : ObservableObject
         SelectedGame = null;
         SelectedAchievement = null;
         RefreshChecklistState();
+        ResetOverlayToDefaults();
         ErrorMessage = null;
         FriendProfileInput = string.Empty;
         ClearFriendComparison();

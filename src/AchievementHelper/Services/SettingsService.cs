@@ -130,9 +130,20 @@ public sealed class SettingsService
                 OverlayOpacity = settings.OverlayOpacity,
                 OverlayMode = settings.OverlayMode,
                 OverlayClickThrough = settings.OverlayClickThrough,
+                OverlayLocked = settings.OverlayLocked,
+                OverlayFolded = settings.OverlayFolded,
                 FollowActiveGame = settings.FollowActiveGame,
+                ShowBorderlessOverlayHint = settings.ShowBorderlessOverlayHint,
                 ToggleOverlayHotkey = settings.ToggleOverlayHotkey,
-                ClickThroughHotkey = settings.ClickThroughHotkey
+                ClickThroughHotkey = settings.ClickThroughHotkey,
+                SeparateChecklistOverlay = settings.SeparateChecklistOverlay,
+                ChecklistOverlayX = settings.ChecklistOverlayX,
+                ChecklistOverlayY = settings.ChecklistOverlayY,
+                ChecklistOverlayWidth = settings.ChecklistOverlayWidth,
+                ChecklistOverlayHeight = settings.ChecklistOverlayHeight,
+                ChecklistOverlayOpacity = settings.ChecklistOverlayOpacity,
+                ChecklistOverlayLocked = settings.ChecklistOverlayLocked,
+                ChecklistOverlayFolded = settings.ChecklistOverlayFolded
             };
             var json = JsonSerializer.Serialize(toStore, JsonOptions);
             await WriteFileAsync(_settingsPath, json, ct).ConfigureAwait(false);

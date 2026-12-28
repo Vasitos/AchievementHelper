@@ -216,6 +216,7 @@ public sealed partial class MainViewModel
     private void NotifyChecklistPropertiesChanged()
     {
         OnPropertyChanged(nameof(HasChecklist));
+        OnPropertyChanged(nameof(ShowEmbeddedChecklistInOverlay));
         OnPropertyChanged(nameof(ChecklistProgressText));
         OnPropertyChanged(nameof(ChecklistSteamHint));
         OnPropertyChanged(nameof(HasChecklistSteamHint));

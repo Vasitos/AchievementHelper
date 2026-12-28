@@ -10,7 +10,7 @@ using Avalonia.Threading;
 namespace AchievementHelper;
 
 /// <summary>
-/// The window that floats over the game: always on top, movable, resizable and see-through.
+/// The window that floats over the game: always on top, movable, resizable, foldable and see-through.
 /// It never touches the game: it is a normal window, so it works over windowed and borderless games only.
 /// </summary>
 public sealed partial class OverlayWindow : Window
@@ -37,12 +37,12 @@ public sealed partial class OverlayWindow : Window
 
         DragBar.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            if (!_viewModel.IsOverlayLocked && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
                 BeginMoveDrag(e);
         };
         ResizeGrip.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            if (!_viewModel.IsOverlayLocked && !_viewModel.IsOverlayFolded && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
                 BeginResizeDrag(WindowEdge.SouthEast, e);
         };
         PositionChanged += (_, _) => ScheduleGeometrySave();
@@ -50,6 +50,8 @@ public sealed partial class OverlayWindow : Window
         _followTimer.Tick += async (_, _) => await FollowForegroundGameAsync();
         _saveTimer.Tick += (_, _) => SaveGeometryNow();
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        viewModel.OverlayLayoutResetRequested += OnOverlayLayoutReset;
+        viewModel.OverlayHotkeysChanged += RegisterHotkeys;
         RegisterHotkeys();
     }
 
@@ -60,6 +62,8 @@ public sealed partial class OverlayWindow : Window
         _saveTimer.Stop();
         _platform.Overlay.UnregisterAll(IntPtr.Zero);
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.OverlayLayoutResetRequested -= OnOverlayLayoutReset;
+        _viewModel.OverlayHotkeysChanged -= RegisterHotkeys;
         _allowClose = true;
         Close();
     }
@@ -82,6 +86,12 @@ public sealed partial class OverlayWindow : Window
             ScheduleGeometrySave();
     }
 
+    private void OnOverlayLayoutReset()
+    {
+        if (IsVisible)
+            Place();
+    }
+
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
@@ -95,11 +105,16 @@ public sealed partial class OverlayWindow : Window
             case nameof(MainViewModel.IsOverlayClickThrough):
                 ApplyClickThrough();
                 break;
+            case nameof(MainViewModel.IsOverlayLocked):
+                ApplyLockAndFoldState();
+                break;
+            case nameof(MainViewModel.IsOverlayFolded):
+                ApplyLockAndFoldState();
+                break;
             case nameof(MainViewModel.FollowActiveGame) when _viewModel.FollowActiveGame && _tracker?.ActiveAppId is int appId:
                 _viewModel.OnActiveGameChanged(appId);
                 break;
             case nameof(MainViewModel.ToggleOverlayHotkey):
-                // The settings were just loaded, so the shortcuts may be different from the default ones.
                 RegisterHotkeys();
                 break;
         }
@@ -121,6 +136,32 @@ public sealed partial class OverlayWindow : Window
         SaveGeometryNow();
         if (IsVisible)
             Hide();
+    }
+
+    private void ApplyLockAndFoldState()
+    {
+        DragBar.Cursor = _viewModel.IsOverlayLocked ? Cursor.Default : new Cursor(StandardCursorType.SizeAll);
+        CanResize = !_viewModel.IsOverlayLocked && !_viewModel.IsOverlayFolded;
+
+        _isPlacing = true;
+        try
+        {
+            if (_viewModel.IsOverlayFolded)
+            {
+                MinHeight = OverlayLayout.FoldedHeight;
+                Height = OverlayLayout.FoldedHeight;
+            }
+            else
+            {
+                MinHeight = OverlayLayout.MinHeight;
+                var (_, _, _, savedHeight) = _viewModel.OverlayGeometry;
+                Height = Math.Max(savedHeight, OverlayLayout.MinHeight);
+            }
+        }
+        finally
+        {
+            _isPlacing = false;
+        }
     }
 
     /// <summary>Puts the window where it was, or back on a visible screen if its monitor is gone.</summary>
@@ -146,8 +187,21 @@ public sealed partial class OverlayWindow : Window
                 (int)(OverlayLayout.MinWidth * scale),
                 (int)(OverlayLayout.MinHeight * scale));
             Position = new PixelPoint(fitted.X, fitted.Y);
+            MinWidth = OverlayLayout.MinWidth;
             Width = fitted.Width / scale;
-            Height = fitted.Height / scale;
+            if (_viewModel.IsOverlayFolded)
+            {
+                MinHeight = OverlayLayout.FoldedHeight;
+                Height = OverlayLayout.FoldedHeight;
+            }
+            else
+            {
+                MinHeight = OverlayLayout.MinHeight;
+                Height = fitted.Height / scale;
+            }
+
+            DragBar.Cursor = _viewModel.IsOverlayLocked ? Cursor.Default : new Cursor(StandardCursorType.SizeAll);
+            CanResize = !_viewModel.IsOverlayLocked && !_viewModel.IsOverlayFolded;
         }
         finally
         {
@@ -230,11 +284,15 @@ public sealed partial class OverlayWindow : Window
     private void SaveGeometryNow()
     {
         _saveTimer.Stop();
-        if (IsVisible)
-        {
-            var w = ClientSize.Width > 0 ? ClientSize.Width : Width;
-            var h = ClientSize.Height > 0 ? ClientSize.Height : Height;
-            _viewModel.SaveOverlayGeometry(Position.X, Position.Y, (int)w, (int)h);
-        }
+        if (!IsVisible)
+            return;
+
+        var w = Math.Max((int)(ClientSize.Width > 0 ? ClientSize.Width : Width), OverlayLayout.MinWidth);
+        // Never overwrite the saved expanded height while folded.
+        var (_, _, _, savedHeight) = _viewModel.OverlayGeometry;
+        var h = _viewModel.IsOverlayFolded
+            ? Math.Max(savedHeight, OverlayLayout.MinHeight)
+            : Math.Max((int)(ClientSize.Height > 0 ? ClientSize.Height : Height), OverlayLayout.MinHeight);
+        _viewModel.SaveOverlayGeometry(Position.X, Position.Y, w, h);
     }
 }

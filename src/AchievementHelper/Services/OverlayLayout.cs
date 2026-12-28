@@ -5,8 +5,15 @@ namespace AchievementHelper.Services;
 /// </summary>
 public static class OverlayLayout
 {
-    public const int MinWidth = 240;
-    public const int MinHeight = 120;
+    public const int MinWidth = 280;
+    public const int MinHeight = 240;
+    public const int DefaultWidth = 340;
+    public const int DefaultHeight = 420;
+    public const int ChecklistMinWidth = 260;
+    public const int ChecklistMinHeight = 200;
+    public const int DefaultChecklistWidth = 320;
+    public const int DefaultChecklistHeight = 360;
+    public const int FoldedHeight = 46;
     public const double MinOpacity = 0.3;
     public const double DefaultOpacity = 0.85;
 

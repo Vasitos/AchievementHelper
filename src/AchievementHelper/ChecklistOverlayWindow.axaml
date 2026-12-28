@@ -1,0 +1,150 @@
+<Window x:Class="AchievementHelper.ChecklistOverlayWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="using:AchievementHelper.Controls"
+        xmlns:l="using:AchievementHelper.Localization"
+        xmlns:m="using:AchievementHelper.Models"
+        xmlns:vm="using:AchievementHelper.ViewModels"
+        x:DataType="vm:MainViewModel"
+        Title="Achievement Helper checklist overlay"
+        Icon="/Assets/app_icon.ico"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        CanResize="True"
+        WindowDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Opacity="{Binding ChecklistOverlayOpacity}"
+        Width="320" Height="360" MinWidth="260" MinHeight="200">
+
+    <Border Classes="panel" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            CornerRadius="{StaticResource Radius}" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+            <!-- Compact Drag Bar -->
+            <Border x:Name="DragBar" Grid.Row="0" Background="{StaticResource FieldBrush}" Padding="8,5" Cursor="SizeAll"
+                    AutomationProperties.Name="{l:T 'Arrastra para mover el overlay de checklist'}">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="2">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,4,0">
+                        <TextBlock Classes="label" Text="{l:T 'Checklist'}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="caption accent" Text="{Binding ChecklistProgressText}" VerticalAlignment="Center"
+                                   IsVisible="{Binding HasChecklist}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="icon" Width="28" Height="28" Padding="4"
+                            ctrl:Icon.Data="{StaticResource IconEye}"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            AutomationProperties.Name="{l:T 'Mostrar u ocultar control de opacidad de la checklist'}"
+                            ToolTip.Tip="{l:T 'Opacidad del overlay'}"
+                            Command="{Binding ToggleChecklistOverlayOpacityCommand}" />
+                    <Panel Grid.Column="2">
+                        <Button Classes="icon" Width="28" Height="28" Padding="4"
+                                IsVisible="{Binding !IsChecklistOverlayLocked}"
+                                ctrl:Icon.Data="{StaticResource IconUnlock}"
+                                Theme="{StaticResource LinkButtonTheme}"
+                                AutomationProperties.Name="{l:T 'Bloquear posición y tamaño de la checklist'}"
+                                ToolTip.Tip="{l:T 'Bloquear posición y tamaño de la checklist'}"
+                                Command="{Binding ToggleChecklistOverlayLockCommand}" />
+                        <Button Classes="icon" Width="28" Height="28" Padding="4"
+                                IsVisible="{Binding IsChecklistOverlayLocked}"
+                                ctrl:Icon.Data="{StaticResource IconLock}"
+                                Theme="{StaticResource SecondaryButtonTheme}"
+                                AutomationProperties.Name="{l:T 'Desbloquear posición y tamaño de la checklist'}"
+                                ToolTip.Tip="{l:T 'Desbloquear posición y tamaño de la checklist'}"
+                                Command="{Binding ToggleChecklistOverlayLockCommand}" />
+                    </Panel>
+                    <Panel Grid.Column="3">
+                        <Button Classes="icon" Width="28" Height="28" Padding="4"
+                                IsVisible="{Binding !IsChecklistOverlayFolded}"
+                                ctrl:Icon.Data="{StaticResource IconChevronUp}"
+                                Theme="{StaticResource LinkButtonTheme}"
+                                AutomationProperties.Name="{l:T 'Plegar el overlay de checklist'}"
+                                ToolTip.Tip="{l:T 'Plegar el overlay de checklist'}"
+                                Command="{Binding ToggleChecklistOverlayFoldCommand}" />
+                        <Button Classes="icon" Width="28" Height="28" Padding="4"
+                                IsVisible="{Binding IsChecklistOverlayFolded}"
+                                ctrl:Icon.Data="{StaticResource IconChevronDown}"
+                                Theme="{StaticResource LinkButtonTheme}"
+                                AutomationProperties.Name="{l:T 'Desplegar el overlay de checklist'}"
+                                ToolTip.Tip="{l:T 'Desplegar el overlay de checklist'}"
+                                Command="{Binding ToggleChecklistOverlayFoldCommand}" />
+                    </Panel>
+                    <Button Grid.Column="4" Classes="icon" Width="28" Height="28" Padding="4"
+                            ctrl:Icon.Data="{StaticResource IconOverlay}"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            AutomationProperties.Name="{l:T 'Volver a unir la checklist con el overlay principal'}"
+                            ToolTip.Tip="{l:T 'Volver a unir la checklist con el overlay principal'}"
+                            Command="{Binding ToggleSeparateChecklistOverlayCommand}" />
+                    <Button Grid.Column="5" Classes="icon" Width="28" Height="28" Padding="4"
+                            ctrl:Icon.Data="{StaticResource IconClose}"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            AutomationProperties.Name="{l:T 'Cerrar el overlay de checklist'}"
+                            ToolTip.Tip="{l:T 'Cerrar el overlay de checklist'}"
+                            Command="{Binding ToggleChecklistOverlayCommand}" />
+                </Grid>
+            </Border>
+
+            <!-- Collapsible Opacity Bar -->
+            <Border Grid.Row="1" Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
+                    Padding="10,4" IsVisible="{Binding IsChecklistOverlayOpacityOpen}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <TextBlock Classes="caption" Text="{l:T 'Opacidad'}" VerticalAlignment="Center" />
+                    <Slider Grid.Column="1" Minimum="0.3" Maximum="1" VerticalAlignment="Center"
+                            Value="{Binding ChecklistOverlayOpacity, Mode=TwoWay}"
+                            AutomationProperties.Name="{l:T 'Opacidad del overlay de checklist'}"
+                            ToolTip.Tip="{l:T 'Opacidad del overlay'}" />
+                    <TextBlock Grid.Column="2" Classes="caption accent" Text="{Binding ChecklistOverlayOpacityPercentText}" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- Checklist Content (always visible with MinHeight when unfolded) -->
+            <ScrollViewer Grid.Row="2" Padding="8" MinHeight="80" VerticalScrollBarVisibility="Auto"
+                          IsVisible="{Binding !IsChecklistOverlayFolded}">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !HasChecklist}"
+                               Text="{l:T 'Este logro todavía no tiene checklist. Genérala desde la ventana principal.'}" />
+                    <StackPanel Spacing="6" IsVisible="{Binding HasChecklist}">
+                        <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
+                        <ItemsControl ItemsSource="{Binding CurrentChecklist.Items}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:ChecklistItem">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2">
+                                        <CheckBox IsChecked="{Binding Done, Mode=OneWay}"
+                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleChecklistItemCommand}"
+                                                  CommandParameter="{Binding}"
+                                                  AutomationProperties.Name="{Binding Name}" />
+                                        <StackPanel Grid.Column="1" Spacing="1">
+                                            <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                Theme="{StaticResource LinkButtonTheme}"
+                                                ToolTip.Tip="{Binding SourceUrl}"
+                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                CommandParameter="{Binding SourceUrl}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer with always-reachable resize grip -->
+            <Border Grid.Row="3" Background="{StaticResource FieldBrush}" Padding="8,4,4,4"
+                    IsVisible="{Binding !IsChecklistOverlayFolded}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Classes="caption" Text="{Binding OverlayGameName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Border x:Name="ResizeGrip" Grid.Column="1" Width="20" Height="20" VerticalAlignment="Bottom" Cursor="BottomRightCorner"
+                            Background="Transparent" IsVisible="{Binding !IsChecklistOverlayLocked}"
+                            AutomationProperties.Name="{l:T 'Cambiar el tamaño del overlay de checklist'}">
+                        <ctrl:Icon Data="{StaticResource IconResizeGrip}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

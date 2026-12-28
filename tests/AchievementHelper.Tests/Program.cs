@@ -1430,10 +1430,10 @@ RunTest("OverlayLayout moves a window off every screen back onto the first scree
     }
 });
 
-RunTest("OverlayLayout enforces minimum size 240x120 and maximum of the screen", () =>
+RunTest("OverlayLayout enforces minimum size 280x240 and maximum of the screen", () =>
 {
     var screens = new[] { (0, 0, 1920, 1080) };
-    Assert(OverlayLayout.Clamp(0, 0, 100, 50, screens) is (_, _, 240, 120), "Minimum size not enforced");
+    Assert(OverlayLayout.Clamp(0, 0, 100, 50, screens) is (_, _, 280, 240), "Minimum size not enforced");
     Assert(OverlayLayout.Clamp(0, 0, 5000, 5000, screens) is (0, 0, 1920, 1080), "Maximum size not enforced");
 });
 
@@ -2070,6 +2070,148 @@ RunTest("OverlayWindow shows both hotkey failures, clears notice on success, and
     Dispatcher.UIThread.RunJobs();
     Assert(!viewModel.HasOverlayNotice, $"Notice was not cleared after successful registration: {viewModel.OverlayNotice}");
 
+    overlay.Shutdown();
+}));
+
+RunTest("Borderless hint pop-up shows on overlay open and respects OK vs Don't remind me", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    viewModel.IsOverlayVisible = true;
+    Assert(viewModel.IsBorderlessHintOpen, "Borderless hint pop-up should open on first show");
+
+    viewModel.DismissBorderlessHintCommand.Execute(null);
+    Assert(!viewModel.IsBorderlessHintOpen && viewModel.ShowBorderlessOverlayHint, "OK should dismiss pop-up but keep reminder enabled");
+
+    viewModel.IsOverlayVisible = false;
+    viewModel.IsOverlayVisible = true;
+    Assert(viewModel.IsBorderlessHintOpen, "Pop-up should appear again after OK");
+
+    viewModel.NeverShowBorderlessHintCommand.Execute(null);
+    Assert(!viewModel.IsBorderlessHintOpen && !viewModel.ShowBorderlessOverlayHint, "Don't remind me should disable reminder");
+
+    viewModel.IsOverlayVisible = false;
+    viewModel.IsOverlayVisible = true;
+    Assert(!viewModel.IsBorderlessHintOpen, "Pop-up must not reappear after Don't remind me");
+}));
+
+RunTest("Overlay eye toggles opacity bar, lock disables resize, fold collapses and unfolds keeping saved height", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(!viewModel.IsOverlayOpacityOpen, "Opacity bar should start collapsed");
+    viewModel.ToggleOverlayOpacityCommand.Execute(null);
+    Assert(viewModel.IsOverlayOpacityOpen, "Eye button should open opacity bar");
+
+    viewModel.ToggleOverlayLockCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayLocked && !overlay.CanResize, "Lock must disable resizing");
+
+    viewModel.ToggleOverlayLockCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.IsOverlayLocked && overlay.CanResize, "Unlock must re-enable resizing");
+
+    var expandedHeight = overlay.Height;
+    viewModel.ToggleOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayFolded && Math.Abs(overlay.Height - OverlayLayout.FoldedHeight) < 1 && !overlay.CanResize, $"Folded height mismatch: {overlay.Height}");
+
+    viewModel.ToggleOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.IsOverlayFolded && Math.Abs(overlay.Height - expandedHeight) < 1, $"Unfolded height not restored: {overlay.Height} vs {expandedHeight}");
+
+    overlay.Shutdown();
+}));
+
+RunTest("ResetOverlayLayoutCommand and ClearAllDataAsync restore overlay defaults", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    viewModel.SaveOverlayGeometry(50, 60, 500, 600);
+    viewModel.OverlayOpacity = 0.4;
+    viewModel.IsOverlayLocked = true;
+    viewModel.IsOverlayFolded = true;
+    viewModel.ShowBorderlessOverlayHint = false;
+    viewModel.SeparateChecklistOverlay = true;
+
+    viewModel.ResetOverlayLayoutCommand.Execute(null);
+    Assert(viewModel.OverlayGeometry is (null, null, OverlayLayout.DefaultWidth, OverlayLayout.DefaultHeight), "ResetOverlayLayout did not restore geometry");
+    Assert(!viewModel.IsOverlayLocked && !viewModel.IsOverlayFolded && Math.Abs(viewModel.OverlayOpacity - AppSettings.DefaultOverlayOpacity) < 0.01, "ResetOverlayLayout did not restore state");
+
+    viewModel.ClearAllDataCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && !viewModel.ShowBorderlessOverlayHint)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+    Assert(viewModel.ShowBorderlessOverlayHint && !viewModel.SeparateChecklistOverlay, "ClearAllDataAsync did not reset overlay preferences");
+}));
+
+RunTest("SeparateChecklistOverlay opens ChecklistOverlayWindow and hides embedded checklist", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 321,
+        AchievementApiName = "ALL_LOGS",
+        Items = [new ChecklistItem { Name = "Log 1", Hint = "Room 1", SourceUrl = "https://example.com/g" }]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 321, Name = "SciFi" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "ALL_LOGS", DisplayName = "All Logs" };
+
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    var checklistOverlay = new ChecklistOverlayWindow(viewModel, platform);
+
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.ShowEmbeddedChecklistInOverlay && !checklistOverlay.IsVisible, "Checklist should start embedded");
+
+    viewModel.ToggleSeparateChecklistOverlayCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.ShowEmbeddedChecklistInOverlay && checklistOverlay.IsVisible, "Separate checklist overlay did not open");
+
+    viewModel.ToggleChecklistOverlayFoldCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(Math.Abs(checklistOverlay.Height - OverlayLayout.FoldedHeight) < 1, "Checklist overlay did not fold");
+
+    viewModel.ToggleSeparateChecklistOverlayCommand.Execute(null);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.ShowEmbeddedChecklistInOverlay && !checklistOverlay.IsVisible, "Reattaching checklist did not close separate overlay");
+
+    checklistOverlay.Shutdown();
     overlay.Shutdown();
 }));
 

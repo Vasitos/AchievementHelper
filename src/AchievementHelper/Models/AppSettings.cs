@@ -26,9 +26,22 @@ public sealed class AppSettings
     public double OverlayOpacity { get; set; } = DefaultOverlayOpacity;
     public string OverlayMode { get; set; } = "Guía";
     public bool OverlayClickThrough { get; set; }
+    public bool OverlayLocked { get; set; }
+    public bool OverlayFolded { get; set; }
     public bool FollowActiveGame { get; set; } = true;
+    public bool ShowBorderlessOverlayHint { get; set; } = true;
     public string ToggleOverlayHotkey { get; set; } = "Ctrl+Alt+O";
     public string ClickThroughHotkey { get; set; } = "Ctrl+Alt+P";
+
+    // Optional separate overlay window for collectible checklists.
+    public bool SeparateChecklistOverlay { get; set; }
+    public int? ChecklistOverlayX { get; set; }
+    public int? ChecklistOverlayY { get; set; }
+    public int ChecklistOverlayWidth { get; set; } = 320;
+    public int ChecklistOverlayHeight { get; set; } = 360;
+    public double ChecklistOverlayOpacity { get; set; } = DefaultOverlayOpacity;
+    public bool ChecklistOverlayLocked { get; set; }
+    public bool ChecklistOverlayFolded { get; set; }
 
     // Optional AI summarizer settings. A new user starts with Pollinations, which is free and needs no key.
     public string AiProvider { get; set; } = "Compatible con OpenAI";
