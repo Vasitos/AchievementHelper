@@ -621,6 +621,56 @@
                                                                      TextWrapping="Wrap" />
                                             </Border>
 
+                                            <!-- Collectible Checklist -->
+                                            <StackPanel Spacing="8" IsVisible="{Binding CanGenerateChecklist}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button Classes="small" Content="{l:T 'Generar checklist'}"
+                                                            ctrl:Icon.Data="{StaticResource IconList}"
+                                                            Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding GenerateChecklistCommand}" />
+                                                    <TextBlock Classes="caption" VerticalAlignment="Center"
+                                                               IsVisible="{Binding IsGeneratingChecklist}"
+                                                               Text="{l:T 'Creando checklist a partir de las fuentes...'}" />
+                                                </StackPanel>
+                                                <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                                                           IsVisible="{Binding HasChecklistError}"
+                                                           Text="{Binding ChecklistError}" />
+                                            </StackPanel>
+
+                                            <Border Classes="card" Padding="14" IsVisible="{Binding HasChecklist}">
+                                                <StackPanel Spacing="8">
+                                                    <DockPanel>
+                                                        <TextBlock Classes="caption accent" DockPanel.Dock="Right" Text="{Binding ChecklistProgressText}" VerticalAlignment="Center" />
+                                                        <TextBlock Classes="label" Text="{l:T 'Checklist de coleccionables'}" VerticalAlignment="Center" />
+                                                    </DockPanel>
+                                                    <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
+                                                    <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                               Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
+                                                    <ItemsControl ItemsSource="{Binding CurrentChecklist.Items}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="m:ChecklistItem">
+                                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="0,2">
+                                                                    <CheckBox IsChecked="{Binding Done, Mode=OneWay}"
+                                                                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleChecklistItemCommand}"
+                                                                              CommandParameter="{Binding}"
+                                                                              AutomationProperties.Name="{Binding Name}" />
+                                                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                                        <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                                        <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                                                    </StackPanel>
+                                                                    <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                                            ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                            Theme="{StaticResource LinkButtonTheme}"
+                                                                            ToolTip.Tip="{Binding SourceUrl}"
+                                                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                            CommandParameter="{Binding SourceUrl}" />
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+
                                             <!-- Guide Images / Maps -->
                                             <ItemsControl ItemsSource="{Binding SelectedAchievement.Guide.ImageUrls}"
                                                           IsVisible="{Binding !!SelectedAchievement.Guide.ImageUrls.Count, FallbackValue=False}">

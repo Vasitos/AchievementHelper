@@ -103,7 +103,8 @@ public sealed partial class MainViewModel : ObservableObject
         SteamService steamService,
         ISteamLocator steamLocator,
         IDesktopInteraction desktop,
-        AppUpdater? updater = null)
+        AppUpdater? updater = null,
+        ChecklistGenerator? checklistGenerator = null)
     {
         _steamLocator = steamLocator;
         _desktop = desktop;
@@ -111,6 +112,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsService = settingsService;
         _steamService = steamService;
         InitializeOverlay();
+        InitializeChecklist(checklistGenerator);
         DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
         _updateChecker = new UpdateCheckerService(_steamService.Http);
@@ -309,6 +311,8 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsOpenRouterSelected));
                 OnPropertyChanged(nameof(IsOpenAiCompatibleSelected));
                 OnPropertyChanged(nameof(IsOllamaSelected));
+                OnPropertyChanged(nameof(CanGenerateChecklist));
+                GenerateChecklistCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -826,6 +830,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(HasSelectedAchievement));
                 NotifyOverlayChanged();
+                RefreshChecklistState();
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 TogglePinAchievementCommand.RaiseCanExecuteChanged();
                 TranslateGuideCommand.RaiseCanExecuteChanged();
@@ -898,6 +903,7 @@ public sealed partial class MainViewModel : ObservableObject
         AutoUpdate = settings.AutoUpdate;
         LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
         LoadOverlaySettings(settings);
+        await LoadChecklistsAsync();
         _areSettingsLoaded = true;
         _ = CheckForUpdatesAsync();
 
@@ -1354,6 +1360,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 achievement.Guide = guide;
                 TranslateGuideCommand.RaiseCanExecuteChanged();
+                RefreshChecklistState();
             }
         }
         catch (OperationCanceledException)

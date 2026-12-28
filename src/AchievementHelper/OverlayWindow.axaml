@@ -104,6 +104,31 @@
                                        IsVisible="{Binding OverlayGuideAchievement.IsLoadingGuide, FallbackValue=False}"
                                        Text="{l:T 'Buscando guía en Steam Community y wikis públicas...'}" />
                             <StackPanel Spacing="8" IsVisible="{Binding OverlayGuideAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                                <Border Classes="card" Padding="10" IsVisible="{Binding HasChecklist}">
+                                    <StackPanel Spacing="6">
+                                        <DockPanel>
+                                            <TextBlock Classes="caption accent" DockPanel.Dock="Right" Text="{Binding ChecklistProgressText}" VerticalAlignment="Center" />
+                                            <TextBlock Classes="label" Text="{l:T 'Checklist de coleccionables'}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
+                                        <ItemsControl ItemsSource="{Binding OverlayPendingChecklistItems}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="m:ChecklistItem">
+                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,2">
+                                                        <CheckBox IsChecked="{Binding Done, Mode=OneWay}"
+                                                                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleChecklistItemCommand}"
+                                                                  CommandParameter="{Binding}"
+                                                                  AutomationProperties.Name="{Binding Name}" />
+                                                        <StackPanel Grid.Column="1" Spacing="1">
+                                                            <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                            <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
                                 <Border Classes="card" Padding="10">
                                     <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding OverlayGuideAchievement.Guide.SummaryText}"
                                                          TextWrapping="Wrap" />

@@ -1838,6 +1838,117 @@ RunTest("LooksCollectible detects collectible achievements and ignores simple on
     Assert(!ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "First Blood", Description = "Defeat the first boss" }), "Simple boss achievement flagged as collectible");
 });
 
+RunTest("Checklist toggle updates DoneCount and persists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=55";
+    var generator = new ChecklistGenerator((_, _, _) =>
+        Task.FromResult<string?>($$"""{"items":[{"name":"Diario 1","hint":"Entrada","sourceUrl":"{{sourceUrl}}"},{"name":"Diario 2","hint":"Sótano","sourceUrl":"{{sourceUrl}}"}]}"""));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game = new SteamGame { AppId = 77, Name = "Test Game" };
+    var achievement = new AchievementItem
+    {
+        ApiName = "ALL_DIARIES",
+        DisplayName = "Find all 2 journals",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "ALL_DIARIES",
+            SummaryText = "Diario 1 entrada, Diario 2 sótano.",
+            Sources = [new GuideSourceLink { Title = "Guía", Url = sourceUrl, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = achievement;
+    Assert(viewModel.CanGenerateChecklist, "CanGenerateChecklist should be true");
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    var genDeadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < genDeadline && (viewModel.IsGeneratingChecklist || viewModel.CurrentChecklist is null))
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    Assert(viewModel.CurrentChecklist is { Items.Count: 2 } && viewModel.ChecklistProgressText == "0/2", $"Expected 0/2, got {viewModel.ChecklistProgressText}");
+
+    viewModel.ToggleChecklistItemCommand.Execute(viewModel.CurrentChecklist!.Items[0]);
+    Assert(viewModel.CurrentChecklist.DoneCount == 1 && viewModel.ChecklistProgressText == "1/2", $"Expected 1/2, got {viewModel.ChecklistProgressText}");
+
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    CollectibleChecklist? persisted = null;
+    while (DateTime.UtcNow < deadline)
+    {
+        var all = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+            .LoadChecklistsAsync().GetAwaiter().GetResult();
+        if (all.TryGetValue(SettingsService.BuildCacheKey(77, "ALL_DIARIES"), out persisted) && persisted.DoneCount == 1)
+            break;
+        Thread.Sleep(25);
+    }
+    Assert(persisted is { DoneCount: 1 }, "Checklist Done state did not persist");
+}));
+
+RunTest("Checklist shows full when the achievement is unlocked", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 88,
+        AchievementApiName = "ALL_KEYS",
+        Items =
+        [
+            new ChecklistItem { Name = "Llave 1", Hint = "A", SourceUrl = "https://example.com/g", Done = true },
+            new ChecklistItem { Name = "Llave 2", Hint = "B", SourceUrl = "https://example.com/g", Done = false }
+        ]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 88, Name = "Keys Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "ALL_KEYS", DisplayName = "All keys", IsUnlocked = true };
+
+    Assert(viewModel.CurrentChecklist is { DoneCount: 2 } && viewModel.ChecklistProgressText == "2/2", $"Unlocked checklist must show 2/2, got {viewModel.ChecklistProgressText}");
+}));
+
+RunTest("Generate button is hidden without sources", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 99, Name = "No Source Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem
+    {
+        ApiName = "ALL_20",
+        DisplayName = "Find all 20 journals",
+        Guide = new AchievementGuide { AchievementApiName = "ALL_20", SummaryText = "Sin fuentes", Sources = [] }
+    };
+
+    Assert(!viewModel.CanGenerateChecklist, "CanGenerateChecklist must be false without sources");
+}));
+
+RunTest("Steam hint appears only when a counter exists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 101, Name = "Counter Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "NO_COUNTER", DisplayName = "Find all 5 relics" };
+    Assert(viewModel.ChecklistSteamHint is null, "Steam hint must be null without counter");
+
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "WITH_COUNTER", DisplayName = "Find all 20 journals", ProgressCurrent = 7, ProgressMax = 20 };
+    Assert(viewModel.ChecklistSteamHint == "Steam indica 7/20", $"Expected 'Steam indica 7/20', got '{viewModel.ChecklistSteamHint}'");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
