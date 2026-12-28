@@ -2551,6 +2551,30 @@ RunTest("MainViewModel.AddManualChecklistItemCommand adds custom items and persi
     Assert(viewModel.HasChecklist && viewModel.CurrentChecklist!.Items.Count == 1 && viewModel.NewChecklistItemText.Length == 0, "Manual item was not added");
 }));
 
+RunTest("WebGuideHtmlParser builds Fandom MediaWiki API URLs and parses clean JSON HTML", () =>
+{
+    var apiUrl = WebGuideHtmlParser.TryBuildFandomApiUrl("https://outlast.fandom.com/wiki/Documents");
+    Assert(apiUrl == "https://outlast.fandom.com/api.php?action=parse&page=Documents&prop=text&format=json", $"Unexpected Fandom API URL: {apiUrl}");
+    Assert(WebGuideHtmlParser.TryBuildFandomApiUrl("https://www.ign.com/wikis/atomic-heart/Chirpers") is null, "Non-Fandom URL must return null");
+
+    var json = """{"parse":{"text":{"*":"<h2>Hospital</h2><ul><li>Patient File - Reception desk</li></ul>"}}}""";
+    var html = WebGuideHtmlParser.ExtractMediaWikiParsedHtml(json);
+    Assert(html is not null && html.Contains("Patient File"), "MediaWiki JSON parse failed");
+});
+
+RunTest("StructuredChecklistExtractor extracts bulleted lists from dedicated guides", () =>
+{
+    var sections = new List<ChecklistSourceSection>
+    {
+        new("Outlast Documents", "Hospital", "https://outlast.fandom.com/wiki/Documents",
+            "• Patient File — On the reception desk\n• Security Log — Inside the guard office\n• Doctor Note — Next to the operating table",
+            IsDedicatedGuide: true)
+    };
+    var items = StructuredChecklistExtractor.Extract(sections);
+    Assert(items.Count == 3 && items[0].Area == "Hospital" && items[0].Name.Contains("Patient File") && items[0].Hint.Contains("reception"),
+        $"Bulleted extraction failed: {items.Count}");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

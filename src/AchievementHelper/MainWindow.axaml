@@ -646,6 +646,9 @@
                                                     <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
                                                     <TextBlock Classes="caption" TextWrapping="Wrap"
                                                                Text="{Binding ChecklistSourceNotice}" />
+                                                    <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
+                                                               IsVisible="{Binding HasChecklistCoverageNotice}"
+                                                               Text="{Binding ChecklistCoverageNotice}" />
 
                                                     <!-- Filter bar for large lists (e.g. 72+ collectibles) -->
                                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -712,14 +715,23 @@
                                                                 </ItemsControl.ItemsPanel>
                                                                 <ItemsControl.ItemTemplate>
                                                                     <DataTemplate x:DataType="m:GuideSourceLink">
-                                                                        <Button Classes="small"
-                                                                                ctrl:Icon.Data="{StaticResource IconExternal}"
-                                                                                Theme="{StaticResource SecondaryButtonTheme}"
-                                                                                ToolTip.Tip="{Binding Url}"
-                                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
-                                                                                CommandParameter="{Binding Url}">
-                                                                            <TextBlock Text="{Binding Title}" MaxWidth="220" TextTrimming="CharacterEllipsis" />
-                                                                        </Button>
+                                                                        <StackPanel Orientation="Horizontal" Spacing="2">
+                                                                            <Button Classes="small"
+                                                                                    ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                    ToolTip.Tip="{Binding Url}"
+                                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                                    CommandParameter="{Binding Url}">
+                                                                                <TextBlock Text="{Binding Title}" MaxWidth="190" TextTrimming="CharacterEllipsis" />
+                                                                            </Button>
+                                                                            <Button Classes="small" Content="+"
+                                                                                    IsVisible="{Binding IsDirectReference}"
+                                                                                    Theme="{StaticResource SecondaryButtonTheme}"
+                                                                                    AutomationProperties.Name="{l:T 'Extraer y fusionar ítems desde esta guía'}"
+                                                                                    ToolTip.Tip="{l:T 'Extraer y fusionar ítems desde esta guía'}"
+                                                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ImportReferenceLinkCommand}"
+                                                                                    CommandParameter="{Binding Url}" />
+                                                                        </StackPanel>
                                                                     </DataTemplate>
                                                                 </ItemsControl.ItemTemplate>
                                                             </ItemsControl>

@@ -9,6 +9,57 @@ namespace AchievementHelper.Services;
 /// </summary>
 public static partial class WebGuideHtmlParser
 {
+    /// <summary>
+    /// Extracts the clean article HTML returned by Fandom/MediaWiki's <c>api.php?action=parse&amp;prop=text&amp;format=json</c>.
+    /// </summary>
+    public static string? ExtractMediaWikiParsedHtml(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("parse", out var parse)
+                && parse.TryGetProperty("text", out var text))
+            {
+                if (text.ValueKind == System.Text.Json.JsonValueKind.String)
+                    return text.GetString();
+                if (text.ValueKind == System.Text.Json.JsonValueKind.Object && text.TryGetProperty("*", out var star))
+                    return star.GetString();
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            // Not a MediaWiki JSON response.
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Builds the public MediaWiki parse API URL for a <c>*.fandom.com/wiki/Page</c> link, or null for non-Fandom URLs.
+    /// </summary>
+    public static string? TryBuildFandomApiUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return null;
+        if (!uri.Host.EndsWith(".fandom.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var marker = "/wiki/";
+        var idx = uri.AbsolutePath.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+            return null;
+
+        var page = uri.AbsolutePath[(idx + marker.Length)..].Trim('/');
+        if (string.IsNullOrWhiteSpace(page))
+            return null;
+
+        var prefix = uri.AbsolutePath[..idx]; // preserves language prefix like /es/wiki/...
+        return $"{uri.Scheme}://{uri.Host}{prefix}/api.php?action=parse&page={Uri.EscapeDataString(Uri.UnescapeDataString(page))}&prop=text&format=json";
+    }
+
     public static List<ChecklistSourceSection> ExtractSections(string html, string pageUrl, string fallbackTitle = "")
     {
         var sections = new List<ChecklistSourceSection>();

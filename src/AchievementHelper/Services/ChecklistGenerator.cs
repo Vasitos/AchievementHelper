@@ -489,6 +489,48 @@ public static partial class StructuredChecklistExtractor
             }
         }
 
+        // Pattern 3: bulleted lists in dedicated guides (e.g. "• Document Name — Location" or "- Name: Location").
+        if (items.Count < 3)
+        {
+            var bulletIndex = 0;
+            foreach (var section in effectiveSections.Where(s => s.IsDedicatedGuide))
+            {
+                if (string.IsNullOrWhiteSpace(section.FullText) || string.IsNullOrWhiteSpace(section.SectionUrl))
+                    continue;
+                if (IsBoilerplateSectionTitle(section.SectionTitle) && !string.IsNullOrWhiteSpace(section.SectionTitle))
+                    continue;
+
+                var area = CleanAreaTitle(section.SectionTitle);
+                var lines = section.FullText.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                foreach (var line in lines)
+                {
+                    if (items.Count >= MaxExtractedItems)
+                        break;
+                    var bm = BulletItemRegex().Match(line);
+                    if (!bm.Success)
+                        continue;
+
+                    var rest = bm.Groups["rest"].Value.Trim();
+                    if (rest.Length < 4 || IsCategorySummaryLine(rest, string.Empty))
+                        continue;
+
+                    var (rawName, hint) = SplitNameAndHint(rest);
+                    bulletIndex++;
+                    var displayName = BuildDescriptiveName(bulletIndex.ToString(), rawName, area, hint, context);
+                    if (seen.Add($"{area}|{displayName}"))
+                    {
+                        items.Add(new ChecklistItem
+                        {
+                            Name = displayName,
+                            Area = area,
+                            Hint = Truncate(hint, 220),
+                            SourceUrl = section.SectionUrl
+                        });
+                    }
+                }
+            }
+        }
+
         return items;
     }
 
@@ -597,6 +639,9 @@ public static partial class StructuredChecklistExtractor
 
         return null;
     }
+
+    [GeneratedRegex(@"^(?:[•\*\-–—]\s+)(?<rest>.+)$")]
+    private static partial Regex BulletItemRegex();
 
     [GeneratedRegex(@"^#(?<n>\d{1,3})\b")]
     private static partial Regex LeadingHashNumberRegex();
@@ -1049,6 +1094,9 @@ public sealed partial class ChecklistGenerator
         var m = LeadingNumberRegex().Match(name ?? string.Empty);
         return m.Success && int.TryParse(m.Groups["n"].Value, out var n) ? n : null;
     }
+
+    [GeneratedRegex(@"^(?:[•\*\-–—]\s+)(?<rest>.+)$")]
+    private static partial Regex BulletItemRegex();
 
     [GeneratedRegex(@"^#(?<n>\d{1,3})\b")]
     private static partial Regex LeadingNumberRegex();

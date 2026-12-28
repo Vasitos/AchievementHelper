@@ -343,6 +343,8 @@ public static class Translations
         ["No se encontraron ítems válidos en ese enlace."] = ("No valid items were found at that link.", "そのリンクに有効な項目が見つかりませんでした。"),
         ["No se pudo importar la checklist: {0}"] = ("Could not import the checklist: {0}", "チェックリストを取り込めませんでした: {0}"),
         ["Guías, mapas y enlaces de ubicación"] = ("Guides, maps and location links", "ガイド・マップ・場所のリンク"),
+        ["Extraer y fusionar ítems desde esta guía"] = ("Extract and merge items from this guide", "このガイドから項目を抽出して統合"),
+        ["Se encontraron {0} de ~{1} ítems en las fuentes. Puedes pulsar «+» en una guía de abajo o pegar una URL para completar los que faltan."] = ("Found {0} of ~{1} items in the sources. Click '+' on a guide below or paste a URL to fill in the missing ones.", "出典から約{1}件中{0}件が見つかりました。下のガイドの「+」を押すかURLを貼り付けて不足分を補完できます。"),
         ["Buscar mapa y ubicaciones: {0}"] = ("Search map and locations: {0}", "マップと場所を検索: {0}"),
         ["Mapa / Ubicaciones"] = ("Map / Locations", "マップ / 場所"),
         ["Buscar videoguía: {0}"] = ("Search video guide: {0}", "動画ガイドを検索: {0}"),

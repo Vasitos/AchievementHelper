@@ -327,6 +327,11 @@ public sealed class AchievementGuideService
         if (string.IsNullOrWhiteSpace(guideTitle))
             return false;
 
+        // Never reject a guide whose title explicitly mentions THIS achievement (e.g. "ARCHIVIST and LEGACY-Part 1").
+        if ((!string.IsNullOrWhiteSpace(achievement.DisplayName) && achievement.DisplayName.Length >= 4 && guideTitle.Contains(achievement.DisplayName, StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(achievement.DisplayNameEnglish) && achievement.DisplayNameEnglish.Length >= 4 && guideTitle.Contains(achievement.DisplayNameEnglish, StringComparison.OrdinalIgnoreCase)))
+            return false;
+
         var achText = $"{achievement.DisplayName} {achievement.DisplayNameEnglish} {achievement.Description}";
         if (achText.Contains("DLC", StringComparison.OrdinalIgnoreCase))
             return false;
@@ -372,6 +377,21 @@ public sealed class AchievementGuideService
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+
+            // Fandom wikis expose clean article HTML via MediaWiki's public parse API (avoids sidebar/ad noise).
+            if (WebGuideHtmlParser.TryBuildFandomApiUrl(url) is { } fandomApiUrl)
+            {
+                using var apiReq = new HttpRequestMessage(HttpMethod.Get, fandomApiUrl);
+                using var apiResp = await _steamService.Http.SendAsync(apiReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+                if (apiResp.IsSuccessStatusCode && !(apiResp.Content.Headers.ContentLength > 2_000_000))
+                {
+                    var json = await apiResp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+                    var parsedHtml = WebGuideHtmlParser.ExtractMediaWikiParsedHtml(json);
+                    if (!string.IsNullOrWhiteSpace(parsedHtml))
+                        return parsedHtml;
+                }
+            }
+
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9,es;q=0.8");
             using var resp = await _steamService.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);

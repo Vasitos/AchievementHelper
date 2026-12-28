@@ -25,6 +25,7 @@ public sealed partial class MainViewModel
 
     public AsyncRelayCommand GenerateChecklistCommand { get; private set; } = null!;
     public AsyncRelayCommand ImportChecklistFromUrlCommand { get; private set; } = null!;
+    public RelayCommand ImportReferenceLinkCommand { get; private set; } = null!;
     public RelayCommand AddManualChecklistItemCommand { get; private set; } = null!;
     public RelayCommand ToggleChecklistItemCommand { get; private set; } = null!;
 
@@ -43,6 +44,14 @@ public sealed partial class MainViewModel
 
         GenerateChecklistCommand = new AsyncRelayCommand(GenerateChecklistAsync, () => CanGenerateChecklist && !IsGeneratingChecklist);
         ImportChecklistFromUrlCommand = new AsyncRelayCommand(ImportChecklistFromUrlAsync, () => SelectedGame is not null && SelectedAchievement is not null && !IsGeneratingChecklist && !string.IsNullOrWhiteSpace(ImportChecklistUrlInput));
+        ImportReferenceLinkCommand = new RelayCommand(param =>
+        {
+            if (param is string url && !string.IsNullOrWhiteSpace(url))
+            {
+                ImportChecklistUrlInput = url;
+                ImportChecklistFromUrlCommand.Execute(null);
+            }
+        });
         AddManualChecklistItemCommand = new RelayCommand(_ => AddManualChecklistItem(), _ => SelectedGame is not null && SelectedAchievement is not null && !string.IsNullOrWhiteSpace(NewChecklistItemText));
         ToggleChecklistItemCommand = new RelayCommand(param => ToggleChecklistItem(param as ChecklistItem));
     }
@@ -124,6 +133,21 @@ public sealed partial class MainViewModel
         CurrentChecklist is { UsedAi: false }
             ? L.T("Extraído directamente de las guías encontradas.")
             : L.T("Generado por IA a partir de las fuentes; puede tener errores.");
+
+    public string? ChecklistCoverageNotice
+    {
+        get
+        {
+            if (CurrentChecklist is not { Items.Count: > 0 } list || SelectedAchievement is null)
+                return null;
+            var expected = ChecklistGenerator.DetectExpectedCount(SelectedAchievement, SelectedAchievement.Guide);
+            if (expected is int exp && list.Items.Count < exp)
+                return L.T("Se encontraron {0} de ~{1} ítems en las fuentes. Puedes pulsar «+» en una guía de abajo o pegar una URL para completar los que faltan.", list.Items.Count, exp);
+            return null;
+        }
+    }
+
+    public bool HasChecklistCoverageNotice => !string.IsNullOrEmpty(ChecklistCoverageNotice);
 
     public IReadOnlyList<GuideSourceLink> ChecklistReferenceLinks =>
         CurrentChecklist?.ReferenceLinks ?? [];
@@ -446,6 +470,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ChecklistButtonLabel));
         OnPropertyChanged(nameof(ChecklistProgressText));
         OnPropertyChanged(nameof(ChecklistSourceNotice));
+        OnPropertyChanged(nameof(ChecklistCoverageNotice));
+        OnPropertyChanged(nameof(HasChecklistCoverageNotice));
         OnPropertyChanged(nameof(ChecklistReferenceLinks));
         OnPropertyChanged(nameof(HasChecklistReferenceLinks));
         OnPropertyChanged(nameof(FilteredChecklistItems));
