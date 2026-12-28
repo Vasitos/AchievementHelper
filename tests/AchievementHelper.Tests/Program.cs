@@ -781,6 +781,16 @@ RunTest("AchievementGuideService asks again after a cancelled or failed load", (
     Assert(!Open().GetAwaiter().GetResult().HasExtractedContent, "Without a connection there is no guide");
     mode = "ok";
     Assert(Open().GetAwaiter().GetResult() is { HasExtractedContent: true } guide && guide.SummaryText.Contains("herrero"), "The guides of the game were lost until the app closes");
+
+    int requests = 0;
+    var busy = new AchievementGuideService(new SteamService(new FakeSteam((url, _) =>
+    {
+        if (url.Contains("duckduckgo"))
+            return Task.FromResult("");
+        requests++;
+        throw new HttpRequestException("busy", null, System.Net.HttpStatusCode.TooManyRequests);
+    })), new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key"))));
+    Assert(busy.GetGuideForAchievementAsync(new SteamGame { AppId = 6, Name = "Juego" }, new AchievementItem { ApiName = "B", DisplayName = "B" }).GetAwaiter().GetResult() is { Notice.Length: > 0 } && requests == 1, $"The app must wait when Steam asks for it ({requests})");
 }));
 
 RunTest("RemoteImage only loads http and https addresses", () =>
@@ -1040,7 +1050,7 @@ RunTest("AI is on for a new user, stays off when removed and is asked again afte
     AchievementGuide Open(AppSettings ai) => new AchievementGuideService(new SteamService(new EmptySteam()), settings, new HttpClient(handler))
         .GetGuideForAchievementAsync(new SteamGame { AppId = 620, Name = "Portal 2" }, new AchievementItem { ApiName = "A", DisplayName = "A" }, aiSettings: ai).GetAwaiter().GetResult();
 
-    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, AiNotice.Length: > 0 }, "A failure must keep the guide");
+    Assert(Open(fresh) is { SummaryText: "Pasos", AiFailed: true, Notice.Length: > 0 }, "A failure must keep the guide");
     handler.Status = 200;
     handler.Body = """{ "choices": [ { "message": { "content": "Resumen" } } ] }""";
     Assert(Open(fresh) is { SummaryText: "Resumen", IsAiEnhanced: true, AiFailed: false, Sources.Count: 1 }, "The AI was not asked again");
@@ -1050,7 +1060,7 @@ RunTest("AI is on for a new user, stays off when removed and is asked again afte
     void Save(AchievementGuide guide) => settings.SaveGuideToCacheAsync(620, guide with { AchievementApiName = "A", Language = L.Language, HasExtractedContent = true }).GetAwaiter().GetResult();
     Save(new AchievementGuide { SummaryText = "Pasos", AiFailed = true });
     handler.Body = """{ "choices": [ { "message": { "content": "SIN_DATOS" } } ] }""";
-    Assert(Open(fresh) is { SummaryText: "Pasos", IsAiEnhanced: false, AiFailed: false, AiNotice.Length: > 0 }, "Without an answer in the sources, their text must stay");
+    Assert(Open(fresh) is { SummaryText: "Pasos", IsAiEnhanced: false, AiFailed: false, Notice.Length: > 0 }, "Without an answer in the sources, their text must stay");
     // Summaries of older versions can have invented steps.
     Save(new AchievementGuide { SummaryText = "Inventado", IsAiEnhanced = true });
     handler.Url = null;

@@ -608,8 +608,8 @@
                                         <!-- Guide Content -->
                                         <StackPanel Spacing="12" IsVisible="{Binding SelectedAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
                                             <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
-                                                       Text="{Binding SelectedAchievement.Guide.AiNotice, FallbackValue={x:Null}}"
-                                                       IsVisible="{Binding SelectedAchievement.Guide.AiNotice, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"
+                                                       Text="{Binding SelectedAchievement.Guide.Notice, FallbackValue={x:Null}}"
+                                                       IsVisible="{Binding SelectedAchievement.Guide.Notice, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}"
                                                        AutomationProperties.LiveSetting="Polite" />
                                             <Border Classes="card" Padding="14">
                                                 <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding SelectedAchievement.Guide.SummaryText}"

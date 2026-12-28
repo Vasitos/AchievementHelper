@@ -21,7 +21,7 @@ public sealed record AchievementGuide
     public bool AiUsedOnlySources { get; init; }
     /// <summary>The AI could not answer, so it is asked again the next time the guide opens.</summary>
     public bool AiFailed { get; init; }
-    /// <summary>Why the AI made no summary. Not saved, because it can work the next time.</summary>
+    /// <summary>Why the guide is incomplete. Not saved, because it can work the next time.</summary>
     [JsonIgnore]
-    public string? AiNotice { get; init; }
+    public string? Notice { get; init; }
 }
