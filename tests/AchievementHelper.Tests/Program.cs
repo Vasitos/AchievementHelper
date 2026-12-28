@@ -1399,6 +1399,123 @@ RunTest("MainWindow shows games, achievements and the guide", () => InTempDirect
 }));
 
 Console.WriteLine();
+RunTest("AppSettings overlay fields round-trip through SettingsService", () => InTempDirectory(dir =>
+{
+    var defaults = new AppSettings();
+    Assert(defaults is { OverlayX: null, OverlayY: null, OverlayWidth: 340, OverlayHeight: 420, OverlayMode: "Guía", OverlayClickThrough: false, FollowActiveGame: true, ToggleOverlayHotkey: "Ctrl+Alt+O", ClickThroughHotkey: "Ctrl+Alt+P" } && defaults.OverlayOpacity == 0.85, "Wrong overlay defaults");
+
+    var service = new SettingsService(dir);
+    service.SaveSettingsAsync(new AppSettings
+    {
+        OverlayX = 12, OverlayY = -30, OverlayWidth = 500, OverlayHeight = 300, OverlayOpacity = 0.5, OverlayMode = "Pendientes",
+        OverlayClickThrough = true, FollowActiveGame = false, ToggleOverlayHotkey = "Ctrl+Shift+H", ClickThroughHotkey = "Ctrl+Shift+J"
+    }).GetAwaiter().GetResult();
+    var loaded = new SettingsService(dir).LoadSettingsAsync().GetAwaiter().GetResult();
+    Assert(loaded is { OverlayX: 12, OverlayY: -30, OverlayWidth: 500, OverlayHeight: 300, OverlayMode: "Pendientes", OverlayClickThrough: true, FollowActiveGame: false, ToggleOverlayHotkey: "Ctrl+Shift+H", ClickThroughHotkey: "Ctrl+Shift+J" } && loaded.OverlayOpacity == 0.5, "Overlay settings were not kept");
+}));
+
+RunTest("OverlayLayout keeps a visible window unchanged", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(100, 100, 340, 420, screens) == (100, 100, 340, 420), "A visible window moved");
+});
+
+RunTest("OverlayLayout moves a window off every screen back onto the first screen", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    foreach (var (x, y) in new[] { (5000, 100), (100, -4000), (1900, 100), (-330, 100) })
+    {
+        var r = OverlayLayout.Clamp(x, y, 340, 420, screens);
+        Assert(r.X >= 0 && r.Y >= 0 && r.X + r.Width <= 1920 && r.Y + r.Height <= 1080, $"({x},{y}) stayed off screen: {r}");
+    }
+});
+
+RunTest("OverlayLayout enforces minimum size 240x120 and maximum of the screen", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(0, 0, 100, 50, screens) is (_, _, 240, 120), "Minimum size not enforced");
+    Assert(OverlayLayout.Clamp(0, 0, 5000, 5000, screens) is (0, 0, 1920, 1080), "Maximum size not enforced");
+});
+
+RunTest("OverlayLayout with null position centers on the first screen", () =>
+{
+    Assert(OverlayLayout.Clamp(null, null, 340, 420, new[] { (0, 0, 1920, 1080) }) == (790, 330, 340, 420), "Not centered");
+    Assert(OverlayLayout.Clamp(null, null, 340, 420, Array.Empty<(int, int, int, int)>()) == (790, 330, 340, 420), "No screens must use 1920x1080");
+});
+
+RunTest("OverlayLayout accepts a window on a second monitor", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080), (1920, 0, 1920, 1080) };
+    Assert(OverlayLayout.Clamp(2500, 200, 340, 420, screens) == (2500, 200, 340, 420), "A window on the second monitor moved");
+});
+
+RunTest("OverlayLayout opacity is clamped to 0.3..1.0", () =>
+{
+    Assert(OverlayLayout.ClampOpacity(0.1) == 0.3 && OverlayLayout.ClampOpacity(2) == 1.0 && OverlayLayout.ClampOpacity(0.5) == 0.5 && OverlayLayout.ClampOpacity(double.NaN) == 0.85, "Wrong opacity clamp");
+});
+
+RunTest("LocalSteamLibraryService.ParseInstallDir reads installdir from an appmanifest", () =>
+{
+    Assert(LocalSteamLibraryService.ParseInstallDir("\"AppState\"\n{\n\t\"appid\"\t\t\"1145360\"\n\t\"installdir\"\t\t\"Hades\"\n}") == "Hades", "installdir not read");
+    Assert(LocalSteamLibraryService.ParseInstallDir("\"AppState\"\n{\n\t\"appid\"\t\t\"1\"\n}") is null && LocalSteamLibraryService.ParseInstallDir("") is null, "Missing installdir must give null");
+});
+
+RunTest("LocalSteamLibraryService.GetInstalledGameFolders joins each library with steamapps/common/installdir", () => InTempDirectory(root =>
+{
+    var steamapps = Directory.CreateDirectory(Path.Combine(root, "steamapps")).FullName;
+    File.WriteAllText(Path.Combine(steamapps, "appmanifest_7.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"7\"\n\t\"name\"\t\t\"Seven\"\n\t\"installdir\"\t\t\"Seven Game\"\n}\n");
+    File.WriteAllText(Path.Combine(steamapps, "appmanifest_8.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"8\"\n}\n");
+    var folders = LocalSteamLibraryService.GetInstalledGameFolders(new FixedSteamLocator(root));
+    Assert(folders.Count == 1 && folders[0] == (7, Path.Combine(steamapps, "common", "Seven Game")), $"Unexpected folders: {string.Join(";", folders)}");
+}));
+
+var installedFolders = new List<(int AppId, string FolderPath)>
+{
+    (1, @"C:\Steam\steamapps\common\Hades"),
+    (2, @"C:\Steam\steamapps\common\Hades II"),
+    (3, @"C:\Steam\steamapps\common\Hades\Mods\Sub")
+};
+
+RunTest("ActiveGameTracker picks the game whose folder contains the foreground exe", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades\x64\Hades.exe", false) == 1 && tracker.ActiveAppId == 1, "Hades not detected");
+});
+
+RunTest("ActiveGameTracker keeps the last game when a browser or its own window is in front", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    tracker.Update(@"C:\Steam\steamapps\common\Hades\Hades.exe", false);
+    Assert(tracker.Update(@"C:\Program Files\Browser\browser.exe", false) == 1, "A browser cleared the active game");
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", true) == 1, "Its own window changed the game");
+    Assert(tracker.Update(null, false) == 1, "No window cleared the active game");
+});
+
+RunTest("ActiveGameTracker switches when another installed game takes the foreground", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    tracker.Update(@"C:\Steam\steamapps\common\Hades\Hades.exe", false);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", false) == 2, "Did not switch to the second game");
+});
+
+RunTest("ActiveGameTracker prefers the longest matching folder and ignores sibling prefixes", () =>
+{
+    var tracker = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(tracker.Update(@"C:\Steam\steamapps\common\Hades\Mods\Sub\tool.exe", false) == 3, "Longest folder must win");
+    var other = new ActiveGameTracker(new List<(int, string)> { (1, @"C:\Steam\steamapps\common\Hades") }, StringComparison.OrdinalIgnoreCase);
+    Assert(other.Update(@"C:\Steam\steamapps\common\Hades II\Hades2.exe", false) is null, "Hades must not match Hades II");
+});
+
+RunTest("ActiveGameTracker honors the path comparison and accepts both separators", () =>
+{
+    var insensitive = new ActiveGameTracker(installedFolders, StringComparison.OrdinalIgnoreCase);
+    Assert(insensitive.Update(@"c:\steam\STEAMAPPS\common\hades\Hades.exe", false) == 1, "Case must be ignored on Windows");
+    var sensitive = new ActiveGameTracker(installedFolders, StringComparison.Ordinal);
+    Assert(sensitive.Update(@"c:\steam\steamapps\common\hades\Hades.exe", false) is null, "Case must matter on Linux");
+    var linux = new ActiveGameTracker(new List<(int, string)> { (5, "/home/u/.steam/steamapps/common/Game") }, StringComparison.Ordinal);
+    Assert(linux.Update("/home/u/.steam/steamapps/common/Game/bin/game.x86_64", false) == 5, "Linux paths failed");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
@@ -1479,6 +1596,12 @@ sealed class FixedAnswer(byte[] content) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
         Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(content) });
+}
+
+sealed class FixedSteamLocator(string root) : ISteamLocator
+{
+    public StringComparer PathComparer => StringComparer.Ordinal;
+    public IReadOnlyList<string> FindSteamRoots() => [root];
 }
 
 sealed class FakeKeyring : IKeyring

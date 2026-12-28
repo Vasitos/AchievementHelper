@@ -15,6 +15,9 @@ public static partial class LocalSteamLibraryService
     [GeneratedRegex(@"""path""\s+""(?<path>[^""]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex LibraryPathRegex();
 
+    [GeneratedRegex(@"""installdir""\s+""(?<dir>[^""]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex InstallDirRegex();
+
     [GeneratedRegex(@"""appid""\s+""(?<id>\d+)""", RegexOptions.IgnoreCase)]
     private static partial Regex AppIdRegex();
 
@@ -239,6 +242,44 @@ public static partial class LocalSteamLibraryService
         }
 
         return paths;
+    }
+
+    /// <summary>The folder name under steamapps/common where Steam installed the game.</summary>
+    public static string? ParseInstallDir(string acfContent)
+    {
+        if (string.IsNullOrWhiteSpace(acfContent))
+            return null;
+        var match = InstallDirRegex().Match(acfContent);
+        var dir = match.Success ? match.Groups["dir"].Value.Trim() : string.Empty;
+        return dir.Length == 0 ? null : dir;
+    }
+
+    /// <summary>Folder of each installed game, to tell which game a running program belongs to.</summary>
+    public static List<(int AppId, string FolderPath)> GetInstalledGameFolders(ISteamLocator locator)
+    {
+        var folders = new List<(int AppId, string FolderPath)>();
+        foreach (var libraryRoot in DiscoverSteamLibraryPaths(locator))
+        {
+            var steamapps = Path.Combine(libraryRoot, "steamapps");
+            if (!Directory.Exists(steamapps))
+                continue;
+
+            try
+            {
+                foreach (var acf in Directory.EnumerateFiles(steamapps, "appmanifest_*.acf"))
+                {
+                    var content = File.ReadAllText(acf);
+                    if (ParseAppManifestAcf(content) is { AppId: > 0 } info && ParseInstallDir(content) is { } installDir)
+                        folders.Add((info.AppId, Path.Combine(steamapps, "common", installDir)));
+                }
+            }
+            catch
+            {
+                // Ignore unreadable folders
+            }
+        }
+
+        return folders;
     }
 
     public static (int AppId, string Name)? ParseAppManifestAcf(string acfContent)

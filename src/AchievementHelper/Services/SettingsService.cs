@@ -120,7 +120,17 @@ public sealed class SettingsService
                 OpenAiApiKey = openAiKey,
                 OpenAiModel = settings.OpenAiModel,
                 OllamaEndpoint = settings.OllamaEndpoint,
-                OllamaModel = settings.OllamaModel
+                OllamaModel = settings.OllamaModel,
+                OverlayX = settings.OverlayX,
+                OverlayY = settings.OverlayY,
+                OverlayWidth = settings.OverlayWidth,
+                OverlayHeight = settings.OverlayHeight,
+                OverlayOpacity = settings.OverlayOpacity,
+                OverlayMode = settings.OverlayMode,
+                OverlayClickThrough = settings.OverlayClickThrough,
+                FollowActiveGame = settings.FollowActiveGame,
+                ToggleOverlayHotkey = settings.ToggleOverlayHotkey,
+                ClickThroughHotkey = settings.ClickThroughHotkey
             };
             var json = JsonSerializer.Serialize(toStore, JsonOptions);
             await WriteFileAsync(_settingsPath, json, ct).ConfigureAwait(false);

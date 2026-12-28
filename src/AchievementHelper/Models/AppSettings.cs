@@ -17,6 +17,18 @@ public sealed class AppSettings
     public string Language { get; set; } = string.Empty;
     public bool AutoUpdate { get; set; } = true;
 
+    // Overlay over the game. Modes are stored in Spanish: "Anclado", "Pendientes" or "Guía".
+    public int? OverlayX { get; set; }
+    public int? OverlayY { get; set; }
+    public int OverlayWidth { get; set; } = 340;
+    public int OverlayHeight { get; set; } = 420;
+    public double OverlayOpacity { get; set; } = 0.85;
+    public string OverlayMode { get; set; } = "Guía";
+    public bool OverlayClickThrough { get; set; }
+    public bool FollowActiveGame { get; set; } = true;
+    public string ToggleOverlayHotkey { get; set; } = "Ctrl+Alt+O";
+    public string ClickThroughHotkey { get; set; } = "Ctrl+Alt+P";
+
     // Optional AI summarizer settings. A new user starts with Pollinations, which is free and needs no key.
     public string AiProvider { get; set; } = "Compatible con OpenAI";
     public string GeminiApiKey { get; set; } = string.Empty;
