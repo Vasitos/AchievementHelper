@@ -1516,6 +1516,48 @@ RunTest("ActiveGameTracker honors the path comparison and accepts both separator
     Assert(linux.Update("/home/u/.steam/steamapps/common/Game/bin/game.x86_64", false) == 5, "Linux paths failed");
 });
 
+RunTest("OverlayHotkey parses Ctrl+Alt+O and function keys", () =>
+{
+    Assert(OverlayHotkey.TryParse("Ctrl+Alt+O", out var a) && a == (OverlayHotkey.Alt | OverlayHotkey.Ctrl, (uint)'O'), "Ctrl+Alt+O failed");
+    Assert(OverlayHotkey.TryParse(" shift + ctrl + f9 ", out var b) && b == (OverlayHotkey.Ctrl | OverlayHotkey.Shift, 0x78u), "Shift+Ctrl+F9 failed");
+    Assert(OverlayHotkey.TryParse("Ctrl+7", out var c) && c.Key == (uint)'7', "Digit failed");
+});
+
+RunTest("OverlayHotkey rejects an empty gesture and a gesture without modifiers", () =>
+{
+    foreach (var bad in new[] { "", "   ", "O", "Ctrl+", "Ctrl+Alt", "Ctrl+O+P", "Ctrl+Banana", "Hyper+O" })
+        Assert(!OverlayHotkey.TryParse(bad, out _), $"'{bad}' must be rejected");
+    Assert(!OverlayHotkey.TryParse(null, out _), "null must be rejected");
+});
+
+RunTest("PlatformServices exposes overlay adapters for Windows and Linux", () =>
+{
+    var windows = PlatformServices.For(OSPlatform.Windows);
+    Assert(windows.Overlay.SupportsGlobalHotkeys && windows.Foreground.PathComparison == StringComparison.OrdinalIgnoreCase, "Windows overlay adapters failed");
+    var linux = PlatformServices.For(OSPlatform.Linux);
+    Assert(linux.Foreground.PathComparison == StringComparison.Ordinal, "Linux compares paths with case");
+});
+
+RunTest("Linux overlay interop reports no global hotkeys and no click-through", () =>
+{
+    var interop = new LinuxOverlayInterop();
+    Assert(!interop.SupportsGlobalHotkeys && !interop.SetClickThrough(IntPtr.Zero, true) && !interop.TryRegisterHotkey(IntPtr.Zero, 1, "Ctrl+Alt+O", () => { }), "Linux must not claim support");
+});
+
+RunTest("XpropParser reads the active window id and the pid", () =>
+{
+    Assert(XpropParser.ParseWindowId("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x4a00007") == "0x4a00007", "Window id failed");
+    Assert(XpropParser.ParseWindowId("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0") is null && XpropParser.ParseWindowId("garbage") is null, "Empty window must give null");
+    Assert(XpropParser.ParsePid("_NET_WM_PID(CARDINAL) = 4242") == 4242 && XpropParser.ParsePid("_NET_WM_PID:  not found.") is null, "Pid failed");
+});
+
+RunTest("XpropParser finds the game program of a Proton process in its command line", () =>
+{
+    var proton = new[] { "Z:\\home\\u\\.steam\\steamapps\\common\\Hades\\Hades.exe", "-flag" };
+    Assert(XpropParser.GamePathFromCommandLine(proton) == "/home/u/.steam/steamapps/common/Hades/Hades.exe", "Proton path failed");
+    Assert(XpropParser.GamePathFromCommandLine(new[] { "/usr/bin/firefox" }) is null, "A normal program has no game path");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
