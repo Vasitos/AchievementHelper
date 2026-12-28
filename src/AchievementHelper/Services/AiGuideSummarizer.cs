@@ -103,7 +103,8 @@ public sealed class AiGuideSummarizer
         }
     }
 
-    private async Task<string?> AskAsync(AppSettings settings, string prompt, CancellationToken ct)
+    /// <summary>Sends a prompt to the configured AI service. Returns null when the AI is off.</summary>
+    public async Task<string?> AskAsync(AppSettings settings, string prompt, CancellationToken ct = default)
     {
         string? text;
         switch (settings.AiProvider)

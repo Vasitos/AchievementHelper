@@ -1756,6 +1756,88 @@ RunTest("Checklists persist per game and achievement and keep Done flags", () =>
     Assert(saved.SteamCounter == 1 && saved.SteamCounterTarget == 2, "Steam counter fields were lost");
 }));
 
+RunTest("ChecklistParser reads plain JSON", () =>
+{
+    var allowed = new[] { "https://steamcommunity.com/sharedfiles/filedetails/?id=100" };
+    var json = """{"items":[{"name":"Diario 1","hint":"Cerca de la puerta","sourceUrl":"https://steamcommunity.com/sharedfiles/filedetails/?id=100"}]}""";
+    var items = ChecklistParser.Parse(json, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Diario 1" && items[0].Hint == "Cerca de la puerta" && items[0].SourceUrl == allowed[0], "Plain JSON parse failed");
+});
+
+RunTest("ChecklistParser reads JSON inside a code fence", () =>
+{
+    var allowed = new[] { "https://example.com/guide" };
+    var fenced = "Aquí tienes:\n```json\n{\"items\":[{\"name\":\"Reliquia A\",\"hint\":\"Nivel 2\",\"sourceUrl\":\"https://example.com/guide\"}]}\n```\n";
+    var items = ChecklistParser.Parse(fenced, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Reliquia A", "Fenced JSON parse failed");
+});
+
+RunTest("ChecklistParser returns null for malformed or empty JSON", () =>
+{
+    var allowed = new[] { "https://example.com/guide" };
+    Assert(ChecklistParser.Parse("not json at all", allowed) is null, "Malformed JSON must return null");
+    Assert(ChecklistParser.Parse("{\"items\":[]}", allowed) is null, "Empty items must return null");
+    Assert(ChecklistParser.Parse("", allowed) is null, "Empty string must return null");
+});
+
+RunTest("ChecklistParser drops items whose source is not in the guide", () =>
+{
+    var allowed = new[] { "https://example.com/good" };
+    var json = """
+    {"items":[
+      {"name":"Bueno","hint":"Aquí","sourceUrl":"https://example.com/good"},
+      {"name":"Inventado","hint":"Allá","sourceUrl":"https://evil.example/fake"}
+    ]}
+    """;
+    var items = ChecklistParser.Parse(json, allowed);
+    Assert(items is { Count: 1 } && items[0].Name == "Bueno", "Invented source was not dropped");
+
+    var onlyBad = """{"items":[{"name":"Inventado","hint":"Allá","sourceUrl":"https://evil.example/fake"}]}""";
+    Assert(ChecklistParser.Parse(onlyBad, allowed) is null, "All-invalid items must return null");
+});
+
+RunTest("ChecklistGenerator returns null and does not call the AI when the guide has no sources", () =>
+{
+    var calls = 0;
+    var generator = new ChecklistGenerator((_, _, _) => { calls++; return Task.FromResult<string?>("{}"); });
+    var achievement = new AchievementItem { ApiName = "ALL_20", DisplayName = "Find all 20 journals" };
+    var guide = new AchievementGuide { AchievementApiName = "ALL_20", SummaryText = "Some text", Sources = [] };
+    var result = generator.GenerateAsync(42, achievement, guide, new AppSettings()).GetAwaiter().GetResult();
+    Assert(result is null && calls == 0, "Generator must not call AI without sources");
+});
+
+RunTest("ChecklistGenerator retries once on a malformed response", () =>
+{
+    var calls = 0;
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=999";
+    var generator = new ChecklistGenerator((_, _, _) =>
+    {
+        calls++;
+        return Task.FromResult<string?>(calls == 1
+            ? "Lo siento, no es JSON"
+            : $$"""{"items":[{"name":"Diario 1","hint":"Bosque","sourceUrl":"{{sourceUrl}}"}]}""");
+    });
+    var achievement = new AchievementItem { ApiName = "ALL_20", DisplayName = "Find all 20 journals", ProgressCurrent = 7, ProgressMax = 20 };
+    var guide = new AchievementGuide
+    {
+        AchievementApiName = "ALL_20",
+        SummaryText = "Diario 1 está en el bosque.",
+        Sources = [new GuideSourceLink { Title = "Guía", Url = sourceUrl, SourceName = "Steam" }]
+    };
+
+    var result = generator.GenerateAsync(42, achievement, guide, new AppSettings()).GetAwaiter().GetResult();
+    Assert(calls == 2, $"Expected 2 calls (1 retry), got {calls}");
+    Assert(result is { AppId: 42, Items.Count: 1, SteamCounter: 7, SteamCounterTarget: 20 }, "Retry result mismatch");
+});
+
+RunTest("LooksCollectible detects collectible achievements and ignores simple ones", () =>
+{
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Archivist", Description = "Find all 20 journals" }), "English journals not detected");
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Coleccionista", Description = "Encuentra todos los diarios" }), "Spanish collectibles not detected");
+    Assert(ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "Hunter", ProgressCurrent = 3, ProgressMax = 10 }), "Progress counter not detected");
+    Assert(!ChecklistGenerator.LooksCollectible(new AchievementItem { DisplayName = "First Blood", Description = "Defeat the first boss" }), "Simple boss achievement flagged as collectible");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
