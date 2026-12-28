@@ -7,6 +7,7 @@ public sealed class AppSettings
 {
     public const string DefaultOpenAiEndpoint = "https://text.pollinations.ai/v1";
     public const string DefaultOpenAiModel = "openai-fast";
+    public const double DefaultOverlayOpacity = 0.85;
 
     public string SteamProfileInput { get; set; } = string.Empty;
     public string SteamApiKey { get; set; } = string.Empty;
@@ -22,7 +23,7 @@ public sealed class AppSettings
     public int? OverlayY { get; set; }
     public int OverlayWidth { get; set; } = 340;
     public int OverlayHeight { get; set; } = 420;
-    public double OverlayOpacity { get; set; } = 0.85;
+    public double OverlayOpacity { get; set; } = DefaultOverlayOpacity;
     public string OverlayMode { get; set; } = "Guía";
     public bool OverlayClickThrough { get; set; }
     public bool FollowActiveGame { get; set; } = true;

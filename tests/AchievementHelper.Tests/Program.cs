@@ -1558,6 +1558,177 @@ RunTest("XpropParser finds the game program of a Proton process in its command l
     Assert(XpropParser.GamePathFromCommandLine(new[] { "/usr/bin/firefox" }) is null, "A normal program has no game path");
 });
 
+RunTest("OverlayWindow opens with saved size and clamps an off-screen position", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveSettingsAsync(new AppSettings
+    {
+        OverlayX = 9000,
+        OverlayY = 9000,
+        OverlayWidth = 410,
+        OverlayHeight = 320,
+        OverlayOpacity = 0.65
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(overlay.IsVisible, "Overlay did not open");
+    Assert(Math.Abs(overlay.Width - 410) < 1 && Math.Abs(overlay.Height - 320) < 1, $"Saved size not applied: {overlay.Width}x{overlay.Height}");
+    Assert(overlay.Position.X < 1920 && overlay.Position.Y < 1080, $"Off-screen position was not clamped: {overlay.Position}");
+    Assert(Math.Abs(overlay.Opacity - 0.65) < 0.01, $"Saved opacity not applied: {overlay.Opacity}");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow mode buttons switch the visible content", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModeAnchored);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModeAnchored && !viewModel.IsOverlayModePending && !viewModel.IsOverlayModeGuide, "Anchored mode failed");
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModePending);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModePending && !viewModel.IsOverlayModeAnchored && !viewModel.IsOverlayModeGuide, "Pending mode failed");
+
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModeGuide);
+    Dispatcher.UIThread.RunJobs();
+    Assert(viewModel.IsOverlayModeGuide && !viewModel.IsOverlayModePending && !viewModel.IsOverlayModeAnchored, "Guide mode failed");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow opacity is applied and persisted", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    viewModel.OverlayOpacity = 0.55;
+    Dispatcher.UIThread.RunJobs();
+    Assert(Math.Abs(overlay.Opacity - 0.55) < 0.01, $"Opacity not bound: {overlay.Opacity}");
+
+    // Wait briefly for fire-and-forget SaveSettingsAsync
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    double persisted = 0;
+    while (DateTime.UtcNow < deadline)
+    {
+        Dispatcher.UIThread.RunJobs();
+        persisted = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+            .LoadSettingsAsync().GetAwaiter().GetResult().OverlayOpacity;
+        if (Math.Abs(persisted - 0.55) < 0.01)
+            break;
+        Thread.Sleep(25);
+    }
+
+    Assert(Math.Abs(persisted - 0.55) < 0.01, $"Opacity not persisted: {persisted}");
+    overlay.Shutdown();
+}));
+
+RunTest("MainViewModel.OnActiveGameChanged selects the game only when FollowActiveGame is on", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var g1 = new SteamGame { AppId = 10, Name = "Game One" };
+    var g2 = new SteamGame { AppId = 20, Name = "Game Two" };
+    viewModel.DisplayedGames.Add(g1);
+    viewModel.DisplayedGames.Add(g2);
+
+    viewModel.FollowActiveGame = false;
+    viewModel.OnActiveGameChanged(10);
+    Assert(viewModel.SelectedGame is null, "Selected game when FollowActiveGame is off");
+
+    viewModel.FollowActiveGame = true;
+    viewModel.OnActiveGameChanged(10);
+    Assert(viewModel.SelectedGame?.AppId == 10, "Did not select first active game");
+
+    viewModel.OnActiveGameChanged(20);
+    Assert(viewModel.SelectedGame?.AppId == 20, "Did not switch to second active game");
+}));
+
+RunTest("OverlayWindow icon-only controls have AutomationProperties.Name", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        new FakeOverlayInterop(),
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+    viewModel.IsOverlayVisible = true;
+    Dispatcher.UIThread.RunJobs();
+
+    var buttons = overlay.GetVisualDescendants().OfType<Button>().Where(b => b.TemplatedParent is null).ToList();
+    Assert(buttons.Count > 0, "Overlay has no buttons");
+    foreach (var button in buttons)
+    {
+        var name = ControlAutomationPeer.CreatePeerForElement(button).GetName();
+        Assert(!string.IsNullOrWhiteSpace(name), $"Button without AutomationProperties.Name: {button.Name ?? button.GetType().Name}");
+    }
+
+    var slider = overlay.GetVisualDescendants().OfType<Slider>().First();
+    Assert(!string.IsNullOrWhiteSpace(ControlAutomationPeer.CreatePeerForElement(slider).GetName()), "Slider without AutomationProperties.Name");
+
+    overlay.Shutdown();
+}));
+
+RunTest("OverlayWindow shows a notice and blocks click-through when a hotkey is taken", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var interop = new FakeOverlayInterop { RejectHotkey = "Ctrl+Alt+P" };
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        interop,
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+P"), $"Expected notice for taken hotkey, got: {viewModel.OverlayNotice}");
+    viewModel.IsOverlayClickThrough = true;
+    Assert(!viewModel.IsOverlayClickThrough, "Click-through must stay off when its shortcut is unavailable");
+
+    overlay.Shutdown();
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
@@ -1638,6 +1809,41 @@ sealed class FixedAnswer(byte[] content) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
         Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(content) });
+}
+
+sealed class FakeOverlayInterop : IOverlayInterop
+{
+    public bool SupportsGlobalHotkeys { get; set; } = true;
+    public bool AllowClickThrough { get; set; } = true;
+    public string? RejectHotkey { get; set; }
+    public bool LastClickThrough { get; private set; }
+    public Dictionary<int, (string Gesture, Action Callback)> Registered { get; } = new();
+
+    public bool SetClickThrough(IntPtr windowHandle, bool enabled)
+    {
+        if (!AllowClickThrough)
+            return false;
+        LastClickThrough = enabled;
+        return true;
+    }
+
+    public bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed)
+    {
+        if (!SupportsGlobalHotkeys || !OverlayHotkey.TryParse(gesture, out _) || string.Equals(gesture, RejectHotkey, StringComparison.OrdinalIgnoreCase))
+            return false;
+        Registered[id] = (gesture, onPressed);
+        return true;
+    }
+
+    public void UnregisterAll(IntPtr windowHandle) => Registered.Clear();
+}
+
+sealed class FakeForegroundInspector : IForegroundWindowInspector
+{
+    public StringComparison PathComparison => StringComparison.OrdinalIgnoreCase;
+    public string? CurrentPath { get; set; }
+    public string? GetForegroundExecutablePath() => CurrentPath;
+    public bool IsCurrentProcess(string? exePath) => false;
 }
 
 sealed class FixedSteamLocator(string root) : ISteamLocator

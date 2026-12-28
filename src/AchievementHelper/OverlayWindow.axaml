@@ -1,0 +1,155 @@
+<Window x:Class="AchievementHelper.OverlayWindow"
+        xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctrl="using:AchievementHelper.Controls"
+        xmlns:l="using:AchievementHelper.Localization"
+        xmlns:m="using:AchievementHelper.Models"
+        xmlns:vm="using:AchievementHelper.ViewModels"
+        x:DataType="vm:MainViewModel"
+        Title="Achievement Helper overlay"
+        Icon="/Assets/app_icon.ico"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        CanResize="True"
+        WindowDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        Opacity="{Binding OverlayOpacity}"
+        Width="340" Height="420" MinWidth="240" MinHeight="120">
+
+    <Border Classes="panel" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            CornerRadius="{StaticResource Radius}" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+            <!-- Drag bar -->
+            <Border x:Name="DragBar" Grid.Row="0" Background="{StaticResource FieldBrush}" Padding="8,6" Cursor="SizeAll"
+                    AutomationProperties.Name="{l:T 'Arrastra para mover el overlay'}">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                    <TextBlock Classes="label" Text="{Binding OverlayGameName}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <Slider Grid.Column="1" Width="70" Minimum="0.3" Maximum="1" VerticalAlignment="Center"
+                            Value="{Binding OverlayOpacity, Mode=TwoWay}"
+                            AutomationProperties.Name="{l:T 'Opacidad del overlay'}"
+                            ToolTip.Tip="{l:T 'Opacidad del overlay'}" />
+                    <ToggleButton Grid.Column="2" x:Name="ClickThroughButton" Classes="icon"
+                                  ctrl:Icon.Data="{StaticResource IconEye}"
+                                  Theme="{StaticResource SegmentedToggleTheme}"
+                                  IsChecked="{Binding IsOverlayClickThrough, Mode=TwoWay}"
+                                  AutomationProperties.Name="{l:T 'Dejar pasar los clics al juego'}"
+                                  ToolTip.Tip="{l:T 'Dejar pasar los clics al juego'}" />
+                    <Button Grid.Column="3" Classes="icon"
+                            ctrl:Icon.Data="{StaticResource IconClose}"
+                            Theme="{StaticResource LinkButtonTheme}"
+                            AutomationProperties.Name="{l:T 'Cerrar el overlay'}"
+                            ToolTip.Tip="{l:T 'Cerrar el overlay'}"
+                            Command="{Binding ToggleOverlayCommand}" />
+                </Grid>
+            </Border>
+
+            <!-- Modes -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="2" Margin="8,6">
+                <ToggleButton Content="{l:T 'Anclado'}" Theme="{StaticResource SegmentedToggleTheme}"
+                              IsChecked="{Binding IsOverlayModeAnchored, Mode=TwoWay}" />
+                <ToggleButton Content="{l:T 'Pendientes'}" Theme="{StaticResource SegmentedToggleTheme}"
+                              IsChecked="{Binding IsOverlayModePending, Mode=TwoWay}" />
+                <ToggleButton Content="{l:T 'Guía'}" Theme="{StaticResource SegmentedToggleTheme}"
+                              IsChecked="{Binding IsOverlayModeGuide, Mode=TwoWay}" />
+            </StackPanel>
+
+            <!-- Content -->
+            <ScrollViewer Grid.Row="2" Padding="8,0,8,8" VerticalScrollBarVisibility="Auto">
+                <Panel>
+                    <!-- Pinned achievement -->
+                    <StackPanel Spacing="8" IsVisible="{Binding IsOverlayModeAnchored}">
+                        <Border Classes="card" Padding="12" IsVisible="{Binding HasOverlayAnchored}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="heading" Text="{Binding OverlayAnchoredAchievement.DisplayName}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding OverlayAnchoredAchievement.EffectiveDescription}" TextWrapping="Wrap" />
+                                <TextBlock Classes="caption" Text="{Binding OverlayAnchoredAchievement.ProgressLabel}"
+                                           IsVisible="{Binding OverlayAnchoredAchievement.HasProgress, FallbackValue=False}" />
+                                <TextBlock Classes="caption" Text="{Binding OverlayAnchoredAchievement.RarityLabel}" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !HasOverlayAnchored}"
+                                   Text="{l:T 'Ningún logro anclado: ancla uno desde la ventana principal.'}" />
+                    </StackPanel>
+
+                    <!-- Missing achievements -->
+                    <StackPanel Spacing="6" IsVisible="{Binding IsOverlayModePending}">
+                        <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoOverlayPending}"
+                                   Text="{l:T 'No te falta ningún logro en este juego.'}" />
+                        <ItemsControl ItemsSource="{Binding OverlayPendingAchievements}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="m:AchievementItem">
+                                    <Button Theme="{StaticResource LinkButtonTheme}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectOverlayAchievementCommand}"
+                                            CommandParameter="{Binding}">
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Classes="label" Text="{Binding DisplayName}" TextWrapping="Wrap" />
+                                            <TextBlock Classes="caption" Text="{Binding RarityLabel}" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Guide -->
+                    <StackPanel Spacing="8" IsVisible="{Binding IsOverlayModeGuide}">
+                        <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !HasOverlayGuideAchievement}"
+                                   Text="{l:T 'Elige un logro para ver su guía.'}" />
+                        <StackPanel Spacing="8" IsVisible="{Binding HasOverlayGuideAchievement}">
+                            <TextBlock Classes="heading" Text="{Binding OverlayGuideAchievement.DisplayName}" TextWrapping="Wrap" />
+                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                       IsVisible="{Binding OverlayGuideAchievement.IsLoadingGuide, FallbackValue=False}"
+                                       Text="{l:T 'Buscando guía en Steam Community y wikis públicas...'}" />
+                            <StackPanel Spacing="8" IsVisible="{Binding OverlayGuideAchievement.Guide, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+                                <Border Classes="card" Padding="10">
+                                    <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding OverlayGuideAchievement.Guide.SummaryText}"
+                                                         TextWrapping="Wrap" />
+                                </Border>
+                                <TextBlock Classes="label" Text="{l:T 'Fuentes de donde se obtuvo la información'}" TextWrapping="Wrap"
+                                           IsVisible="{Binding !!OverlayGuideAchievement.Guide.Sources.Count, FallbackValue=False}" />
+                                <ItemsControl ItemsSource="{Binding OverlayGuideAchievement.Guide.Sources}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:GuideSourceLink">
+                                            <Button Classes="small" Theme="{StaticResource SecondaryButtonTheme}" HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Left" Margin="0,0,0,4"
+                                                    ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                    ToolTip.Tip="{Binding Url}"
+                                                    Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                    CommandParameter="{Binding Url}">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Panel>
+            </ScrollViewer>
+
+            <!-- Footer: notices, the fullscreen warning and the resize grip -->
+            <Border Grid.Row="3" Background="{StaticResource FieldBrush}" Padding="8,4,4,4">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <StackPanel Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasOverlayNotice}">
+                            <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" MaxWidth="260"
+                                       Text="{Binding OverlayNotice}" AutomationProperties.LiveSetting="Polite" />
+                            <Button Classes="icon" ctrl:Icon.Data="{StaticResource IconClose}" Theme="{StaticResource LinkButtonTheme}"
+                                    AutomationProperties.Name="{l:T 'Cerrar aviso'}" Command="{Binding DismissOverlayNoticeCommand}" />
+                        </StackPanel>
+                        <CheckBox Content="{l:T 'Seguir al juego activo'}" IsChecked="{Binding FollowActiveGame, Mode=TwoWay}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                   Text="{l:T 'En pantalla completa exclusiva el overlay no se ve; usa ventana sin bordes.'}" />
+                    </StackPanel>
+                    <Border x:Name="ResizeGrip" Grid.Column="1" Width="18" Height="18" VerticalAlignment="Bottom" Cursor="BottomRightCorner"
+                            Background="Transparent" AutomationProperties.Name="{l:T 'Cambiar el tamaño del overlay'}">
+                        <ctrl:Icon Data="{StaticResource IconResizeGrip}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

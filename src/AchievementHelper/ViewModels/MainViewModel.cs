@@ -22,7 +22,7 @@ public enum AchievementFilterTab
 /// Main ViewModel coordinating Steam profile connection, game selection, achievement separation,
 /// and free mini-guide extraction with source links.
 /// </summary>
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private readonly SettingsService _settingsService;
     private readonly SteamService _steamService;
@@ -110,6 +110,7 @@ public sealed class MainViewModel : ObservableObject
         _updater = updater;
         _settingsService = settingsService;
         _steamService = steamService;
+        InitializeOverlay();
         DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
         _updateChecker = new UpdateCheckerService(_steamService.Http);
@@ -824,6 +825,7 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedAchievement, value))
             {
                 OnPropertyChanged(nameof(HasSelectedAchievement));
+                NotifyOverlayChanged();
                 RefreshSelectedGuideCommand.RaiseCanExecuteChanged();
                 TogglePinAchievementCommand.RaiseCanExecuteChanged();
                 TranslateGuideCommand.RaiseCanExecuteChanged();
@@ -895,6 +897,7 @@ public sealed class MainViewModel : ObservableObject
         OpenRouterModel = string.IsNullOrWhiteSpace(settings.OpenRouterModel) ? AiGuideSummarizer.DefaultOpenRouterModel : settings.OpenRouterModel;
         AutoUpdate = settings.AutoUpdate;
         LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
+        LoadOverlaySettings(settings);
         _areSettingsLoaded = true;
         _ = CheckForUpdatesAsync();
 
@@ -1498,6 +1501,7 @@ public sealed class MainViewModel : ObservableObject
             SelectedAchievement.ApiName,
             new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
         ApplyAchievementFilterAndSort();
+        NotifyOverlayChanged();
     }
 
     private async Task SetSelectedAchievementTagAsync(string tag)
@@ -1514,6 +1518,7 @@ public sealed class MainViewModel : ObservableObject
             SelectedAchievement.ApiName,
             new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
         ApplyAchievementFilterAndSort();
+        NotifyOverlayChanged();
     }
 
     private async Task CompareWithFriendAsync()
@@ -1661,7 +1666,7 @@ public sealed class MainViewModel : ObservableObject
     private AppSettings BuildCurrentSettings(SteamGame? gameOverride = null)
     {
         var g = gameOverride ?? SelectedGame;
-        return new AppSettings
+        var settings = new AppSettings
         {
             SteamProfileInput = SteamProfileInput.Trim(),
             SteamApiKey = SteamApiKey.Trim(),
@@ -1680,10 +1685,13 @@ public sealed class MainViewModel : ObservableObject
             OllamaEndpoint = string.IsNullOrWhiteSpace(OllamaEndpoint) ? "http://localhost:11434" : OllamaEndpoint.Trim(),
             OllamaModel = string.IsNullOrWhiteSpace(OllamaModel) ? "llama3.2" : OllamaModel.Trim()
         };
+        ApplyOverlaySettings(settings);
+        return settings;
     }
 
     private void NotifyAchievementSummaryChanged()
     {
+        NotifyOverlayChanged();
         OnPropertyChanged(nameof(TotalCount));
         OnPropertyChanged(nameof(UnlockedCount));
         OnPropertyChanged(nameof(MissingCount));

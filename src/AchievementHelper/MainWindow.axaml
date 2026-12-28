@@ -58,6 +58,11 @@
                                           Theme="{StaticResource SegmentedToggleTheme}"
                                           IsChecked="{Binding IsCompactMode, Mode=TwoWay}"
                                           ToolTip.Tip="{l:T 'Ocultar barra de juegos para vista compacta'}" />
+                            <ToggleButton Content="{l:T 'Overlay'}"
+                                          ctrl:Icon.Data="{StaticResource IconOverlay}"
+                                          Theme="{StaticResource SegmentedToggleTheme}"
+                                          IsChecked="{Binding IsOverlayVisible, Mode=TwoWay}"
+                                          ToolTip.Tip="{l:T 'Mostrar u ocultar el overlay sobre el juego'}" />
                             <ToggleButton Content="{l:T 'Auto 60s'}"
                                           ctrl:Icon.Data="{StaticResource IconClock}"
                                           Theme="{StaticResource SegmentedToggleTheme}"

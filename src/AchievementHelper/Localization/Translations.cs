@@ -301,6 +301,26 @@ public static class Translations
         ["Error al consultar los logros en Steam."] = ("Could not read the achievements from Steam.", "Steamの実績の取得エラー。"),
         ["El perfil o los 'Detalles de juegos' de Steam están en privado. En Steam -> Editar perfil -> Configuración de privacidad, pon 'Detalles de los juegos' en Público."] = ("The Steam profile or its 'Game details' are private. In Steam -> Edit Profile -> Privacy Settings, set 'Game details' to Public.", "Steamのプロフィールまたは「ゲームの詳細」が非公開です。Steam → プロフィールを編集 → プライバシー設定で「ゲームの詳細」を公開にしてください。"),
         ["Este juego no tiene logros o estadísticas disponibles en Steam."] = ("This game has no achievements or stats available on Steam.", "このゲームにはSteamで利用できる実績や統計がありません。"),
-        ["Steam informó: {0}"] = ("Steam said: {0}", "Steamからのメッセージ: {0}")
+        ["Steam informó: {0}"] = ("Steam said: {0}", "Steamからのメッセージ: {0}"),
+
+        // Overlay
+        ["Overlay"] = ("Overlay", "オーバーレイ"),
+        ["Mostrar u ocultar el overlay sobre el juego"] = ("Show or hide the overlay over the game", "ゲーム上のオーバーレイを表示/非表示にする"),
+        ["Anclado"] = ("Pinned", "固定"),
+        ["Pendientes"] = ("Missing", "未解除"),
+        ["Cerrar el overlay"] = ("Close the overlay", "オーバーレイを閉じる"),
+        ["Opacidad del overlay"] = ("Overlay opacity", "オーバーレイの不透明度"),
+        ["Dejar pasar los clics al juego"] = ("Let clicks go through to the game", "クリックをゲームに通す"),
+        ["Arrastra para mover el overlay"] = ("Drag to move the overlay", "ドラッグしてオーバーレイを移動"),
+        ["Cambiar el tamaño del overlay"] = ("Resize the overlay", "オーバーレイのサイズを変更"),
+        ["Seguir al juego activo"] = ("Follow the active game", "アクティブなゲームに追従する"),
+        ["En pantalla completa exclusiva el overlay no se ve; usa ventana sin bordes."] = ("The overlay is not visible in exclusive fullscreen; use a borderless window.", "排他的フルスクリーンではオーバーレイは表示されません。ボーダーレスウィンドウを使ってください。"),
+        ["Ningún logro anclado: ancla uno desde la ventana principal."] = ("No pinned achievement: pin one from the main window.", "固定した実績がありません。メインウィンドウから固定してください。"),
+        ["No te falta ningún logro en este juego."] = ("You are not missing any achievement in this game.", "このゲームで未解除の実績はありません。"),
+        ["Elige un logro para ver su guía."] = ("Pick an achievement to see its guide.", "実績を選ぶとガイドが表示されます。"),
+        ["Para dejar pasar los clics hace falta el atajo {0}, que no está disponible."] = ("Letting clicks through needs the {0} shortcut, which is not available.", "クリックを通すにはショートカット {0} が必要ですが、利用できません。"),
+        ["No se pudo registrar el atajo {0}: otro programa ya lo usa."] = ("Could not register the {0} shortcut: another program is using it.", "ショートカット {0} を登録できませんでした。別のプログラムが使用中です。"),
+        ["Este sistema no permite atajos globales: usa los botones del overlay."] = ("This system does not allow global shortcuts: use the overlay buttons.", "このシステムではグローバルショートカットを使えません。オーバーレイのボタンを使ってください。"),
+        ["Este sistema no permite dejar pasar los clics."] = ("This system cannot let clicks through.", "このシステムではクリックを通せません。")
     };
 }

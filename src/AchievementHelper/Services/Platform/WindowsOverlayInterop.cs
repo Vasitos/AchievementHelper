@@ -17,8 +17,10 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
     private const uint ModNoRepeat = 0x4000;
     private const uint WmHotkey = 0x0312;
     private const uint WmQuit = 0x0012;
+    private const uint LwaAlpha = 0x2;
 
     private readonly List<(Thread Thread, uint ThreadId)> _hotkeys = [];
+    private readonly HashSet<IntPtr> _layeredByUs = [];
     private readonly object _gate = new();
 
     public bool SupportsGlobalHotkeys => true;
@@ -28,12 +30,33 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
         if (windowHandle == IntPtr.Zero)
             return false;
         var style = GetWindowLongPtr(windowHandle, GwlExStyle).ToInt64();
-        style |= WsExLayered | WsExToolWindow;
-        style = enabled ? style | WsExTransparent : style & ~WsExTransparent;
-        SetWindowLongPtr(windowHandle, GwlExStyle, new IntPtr(style));
+        if (enabled)
+        {
+            // Mouse clicks only go through a layered window. Remember if the style was ours, to give the window back as it was.
+            if ((style & WsExLayered) == 0)
+            {
+                lock (_gate)
+                    _layeredByUs.Add(windowHandle);
+                style |= WsExLayered;
+            }
+
+            style |= WsExTransparent;
+        }
+        else
+        {
+            style &= ~WsExTransparent;
+            bool addedLayered;
+            lock (_gate)
+                addedLayered = _layeredByUs.Remove(windowHandle);
+            if (addedLayered)
+                style &= ~WsExLayered;
+        }
+
+        SetWindowLongPtr(windowHandle, GwlExStyle, new IntPtr(style | WsExToolWindow));
+        if (enabled)
+            SetLayeredWindowAttributes(windowHandle, 0, 255, LwaAlpha);
         return (GetWindowLongPtr(windowHandle, GwlExStyle).ToInt64() & WsExTransparent) == (enabled ? WsExTransparent : 0);
     }
-
     public bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed)
     {
         if (!OverlayHotkey.TryParse(gesture, out var parsed))
@@ -115,6 +138,9 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
     private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr window, uint colorKey, byte alpha, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);

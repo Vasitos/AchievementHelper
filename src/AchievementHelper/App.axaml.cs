@@ -59,6 +59,9 @@ public sealed partial class App : Application
                     window.Close();
                 };
                 window.DataContext = viewModel;
+                // The overlay lives as long as this window and its ViewModel.
+                var overlay = new OverlayWindow(viewModel, platform);
+                window.Closed += (_, _) => overlay.Shutdown();
                 return window;
             }
         }
