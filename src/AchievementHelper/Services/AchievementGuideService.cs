@@ -39,7 +39,7 @@ public sealed class AchievementGuideService
         _aiSummarizer.AskAsync(settings, prompt, ct);
 
     /// <summary>
-    /// Harvests full, untruncated Steam Community Guide sections and reference links (wikis, maps, videos)
+    /// Harvests full, untruncated Steam Community Guide sections and public web/wiki guide pages
     /// for a collectible, power, or multi-step achievement so checklists can cover 72–300+ items.
     /// </summary>
     public async Task<ChecklistSourceBundle> HarvestChecklistSourcesAsync(
@@ -51,22 +51,29 @@ public sealed class AchievementGuideService
         var candidateNames = BuildCandidateNames(achievement);
         var subjectKeywords = ChecklistGenerator.ExtractSubjectKeywords(achievement);
         var matchTerms = candidateNames.Concat(subjectKeywords).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var expectedCount = ChecklistGenerator.DetectExpectedCount(achievement, guide);
+        var primarySubject = subjectKeywords.FirstOrDefault()
+            ?? (achievement.HasDifferentEnglishName ? achievement.DisplayNameEnglish : achievement.DisplayName);
 
         var guideUrls = new List<string>();
-        // Search Steam Community FIRST for dedicated collectible/step guides (e.g. "Chirpers", "Trinadores", "Burning Ears")
-        // so dedicated guides take priority over 100% all-in-one omnibus guides.
-        var steamQueries = subjectKeywords
-            .Concat(candidateNames.Take(2))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(3)
-            .ToList();
+        var steamQueries = new List<string>();
+        if (expectedCount is int count && !string.IsNullOrWhiteSpace(primarySubject))
+            steamQueries.Add($"{count} {primarySubject}");
+        steamQueries.AddRange(subjectKeywords);
+        steamQueries.AddRange(candidateNames.Take(2));
 
-        foreach (var q in steamQueries)
+        foreach (var q in steamQueries.Distinct(StringComparer.OrdinalIgnoreCase).Take(4))
         {
-            if (guideUrls.Count >= 4)
+            if (guideUrls.Count >= 6)
                 break;
             var hits = await SearchSteamGuidesAsync(game.AppId, q, ct).ConfigureAwait(false);
-            foreach (var hit in hits.OrderByDescending(h => IsDedicatedGuideForTarget(h.Title, matchTerms)).Take(2))
+            var ranked = hits
+                .Where(h => !IsUnrelatedDlcGuide(h.Title, achievement))
+                .OrderByDescending(h => IsDedicatedGuideForTarget(h.Title, matchTerms))
+                .ThenByDescending(h => expectedCount is int c && h.Title.Contains(c.ToString(), StringComparison.Ordinal))
+                .Take(3);
+
+            foreach (var hit in ranked)
             {
                 var baseUrl = StripFragment(hit.Url);
                 if (!guideUrls.Contains(baseUrl, StringComparer.OrdinalIgnoreCase))
@@ -78,15 +85,16 @@ public sealed class AchievementGuideService
         {
             var baseUrl = StripFragment(src.Url);
             if (baseUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase)
+                && !IsUnrelatedDlcGuide(src.Title, achievement)
                 && !guideUrls.Contains(baseUrl, StringComparer.OrdinalIgnoreCase))
                 guideUrls.Add(baseUrl);
         }
 
         var details = new List<ParsedGuideDetail>();
-        foreach (var url in guideUrls.Take(4))
+        foreach (var url in guideUrls.Take(5))
         {
             var detail = await FetchAndParseGuideAsync(url, ct).ConfigureAwait(false);
-            if (detail is not null && detail.Sections.Count > 0)
+            if (detail is not null && detail.Sections.Count > 0 && !IsUnrelatedDlcGuide(detail.Title, achievement))
                 details.Add(detail);
         }
 
@@ -94,12 +102,12 @@ public sealed class AchievementGuideService
         {
             foreach (var m in masters)
             {
-                if (!details.Any(d => d.BaseUrl.Equals(m.BaseUrl, StringComparison.OrdinalIgnoreCase)))
+                if (!IsUnrelatedDlcGuide(m.Title, achievement)
+                    && !details.Any(d => d.BaseUrl.Equals(m.BaseUrl, StringComparison.OrdinalIgnoreCase)))
                     details.Add(m);
             }
         }
 
-        // Dedicated guides (e.g. "All 72 Chirpers") come first; if any exist, prefer them over mixed 100% guides.
         var dedicatedDetails = details.Where(d => IsDedicatedGuideForTarget(d.Title, matchTerms)).ToList();
         var orderedDetails = dedicatedDetails.Count > 0 ? dedicatedDetails : details;
 
@@ -143,12 +151,12 @@ public sealed class AchievementGuideService
             }
         }
 
-        // Always keep existing guide sources and search web/wikis/maps for dedicated location references.
-        var primarySubject = subjectKeywords.FirstOrDefault()
-            ?? (achievement.HasDifferentEnglishName ? achievement.DisplayNameEnglish : achievement.DisplayName);
-        var webQuery = $"\"{game.Name}\" \"{primarySubject}\" locations OR guide OR map";
+        // Search web/wikis/maps for full location guides (PowerPyx, IGN, Fandom, Game8, etc.).
+        var webQuery = expectedCount is int expCount
+            ? $"\"{game.Name}\" \"all {expCount} {primarySubject}\" OR \"{primarySubject} locations\" guide"
+            : $"\"{game.Name}\" \"{primarySubject}\" all locations guide";
         var webHits = await SearchDuckDuckGoAsync(webQuery, ct).ConfigureAwait(false);
-        foreach (var hit in webHits.Take(3))
+        foreach (var hit in webHits.Take(4))
         {
             references.Add(new GuideSourceLink
             {
@@ -157,8 +165,31 @@ public sealed class AchievementGuideService
                 SourceName = string.IsNullOrWhiteSpace(hit.Domain) ? L.T("Búsqueda Web / Wiki") : hit.Domain,
                 IsDirectReference = true
             });
-            if (sections.Count == 0 && !string.IsNullOrWhiteSpace(hit.Snippet) && seenSectionUrls.Add(hit.Url))
-                sections.Add(new ChecklistSourceSection(hit.Title, hit.Domain, hit.Url, hit.Snippet));
+        }
+
+        // If Steam guides didn't reach the expected collectible count (e.g. only 8 of 72 found), fetch and parse
+        // the top public web/wiki guide pages so we can extract all 72/122/243 items!
+        var steamContext = ChecklistGenerator.BuildExtractionContext(achievement);
+        var steamCount = StructuredChecklistExtractor.Extract(sections, steamContext).Count;
+        var needsWebHarvest = expectedCount is int target ? steamCount < (int)(target * 0.7) : steamCount < 5;
+
+        if (needsWebHarvest)
+        {
+            var webCandidates = webHits
+                .Where(h => !IsUnrelatedDlcGuide(h.Title, achievement) && IsFetchableWebGuideUrl(h.Url))
+                .OrderByDescending(h => ScoreWebGuideDomain(h.Domain))
+                .Take(3);
+
+            foreach (var hit in webCandidates)
+            {
+                var webHtml = await FetchPublicWebGuideHtmlAsync(hit.Url, ct).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(webHtml))
+                    continue;
+
+                var webSections = WebGuideHtmlParser.ExtractSections(webHtml, hit.Url, hit.Title);
+                if (webSections.Count > 0)
+                    sections.AddRange(webSections);
+            }
         }
 
         // Fallback to the already-loaded guide text if deep harvesting returned no sections.
@@ -222,6 +253,70 @@ public sealed class AchievementGuideService
         return matchTerms.Any(t => t.Length >= 4 && guideTitle.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static bool IsUnrelatedDlcGuide(string? guideTitle, AchievementItem achievement)
+    {
+        if (string.IsNullOrWhiteSpace(guideTitle))
+            return false;
+
+        var achText = $"{achievement.DisplayName} {achievement.DisplayNameEnglish} {achievement.Description}";
+        if (achText.Contains("DLC", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return guideTitle.Contains("DLC", StringComparison.OrdinalIgnoreCase)
+               || (guideTitle.Contains("Limbo", StringComparison.OrdinalIgnoreCase) && !achText.Contains("Limbo", StringComparison.OrdinalIgnoreCase))
+               || (guideTitle.Contains("Annihilation Instinct", StringComparison.OrdinalIgnoreCase) && !achText.Contains("Annihilation", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsFetchableWebGuideUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return false;
+
+        var host = uri.Host;
+        return !host.Contains("youtube.com", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("youtu.be", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("reddit.com", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("twitter.com", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("x.com", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("tiktok.com", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("twitch.tv", StringComparison.OrdinalIgnoreCase)
+               && !host.Contains("store.steampowered.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int ScoreWebGuideDomain(string? domain)
+    {
+        if (string.IsNullOrWhiteSpace(domain))
+            return 0;
+
+        if (domain.Contains("powerpyx", StringComparison.OrdinalIgnoreCase)) return 100;
+        if (domain.Contains("fandom.com", StringComparison.OrdinalIgnoreCase) || domain.Contains("wiki", StringComparison.OrdinalIgnoreCase)) return 90;
+        if (domain.Contains("ign.com", StringComparison.OrdinalIgnoreCase)) return 85;
+        if (domain.Contains("game8", StringComparison.OrdinalIgnoreCase) || domain.Contains("gamesradar", StringComparison.OrdinalIgnoreCase)) return 80;
+        if (domain.Contains("trueachievements", StringComparison.OrdinalIgnoreCase) || domain.Contains("truesteamachievements", StringComparison.OrdinalIgnoreCase)) return 75;
+        if (domain.Contains("polygon.com", StringComparison.OrdinalIgnoreCase) || domain.Contains("eurogamer", StringComparison.OrdinalIgnoreCase)) return 70;
+        return 30;
+    }
+
+    private async Task<string?> FetchPublicWebGuideHtmlAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9,es;q=0.8");
+            using var resp = await _steamService.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+            if (resp.Content.Headers.ContentLength > 2_000_000)
+                return null;
+            return await resp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
     public async Task<AchievementGuide> GetGuideForAchievementAsync(
         SteamGame game,
         AchievementItem achievement,

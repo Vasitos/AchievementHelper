@@ -192,12 +192,56 @@ public static partial class StructuredChecklistExtractor
         var items = new List<ChecklistItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // If dedicated guides are present in the bundle, ignore mixed 100% omnibus guides completely.
+        // Group sections by guide URL (base URL without #fragment) so we can pick the single cleanest/most complete guide
+        // instead of mixing an 8-item DLC guide with a 72-item main-game guide!
+        var groups = sections
+            .Where(s => !string.IsNullOrWhiteSpace(s.SectionUrl) && !string.IsNullOrWhiteSpace(s.FullText))
+            .GroupBy(s => StripFragment(s.SectionUrl), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (groups.Count > 1)
+        {
+            List<ChecklistItem>? bestList = null;
+            var bestScore = -1;
+            foreach (var group in groups)
+            {
+                var candidate = ExtractFromSections(group.ToList(), context);
+                if (candidate.Count == 0)
+                    continue;
+                var isDedicated = group.Any(s => s.IsDedicatedGuide);
+                var score = candidate.Count * 10 + (isDedicated ? 50 : 0);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestList = candidate;
+                }
+            }
+
+            if (bestList is { Count: > 0 })
+                return bestList;
+        }
+
+        return ExtractFromSections(sections, context);
+    }
+
+    private static string StripFragment(string url)
+    {
+        var hash = url.IndexOf('#');
+        return hash >= 0 ? url[..hash] : url;
+    }
+
+    private static List<ChecklistItem> ExtractFromSections(
+        IReadOnlyList<ChecklistSourceSection> sections,
+        ChecklistExtractionContext? context)
+    {
+        var items = new List<ChecklistItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         var effectiveSections = sections.Any(s => s.IsDedicatedGuide)
             ? sections.Where(s => s.IsDedicatedGuide).ToList()
             : sections.ToList();
 
-        // Pattern 1: numbered items inside sections (with strict target-category scoping for mixed guides).
+        // Pattern 1: numbered or subject-prefixed items inside sections (e.g. "#1 - Name", "Chirper #1/72 - Name", "Audio Diary #12: Name").
         foreach (var section in effectiveSections)
         {
             if (string.IsNullOrWhiteSpace(section.FullText) || string.IsNullOrWhiteSpace(section.SectionUrl))
@@ -216,9 +260,9 @@ public static partial class StructuredChecklistExtractor
             for (int i = 0; i < lines.Length && items.Count < MaxExtractedItems; i++)
             {
                 var line = lines[i];
-                var match = NumberedItemRegex().Match(line);
+                var match = MatchItemLine(line);
 
-                if (!match.Success)
+                if (match is null)
                 {
                     // Track sub-category headings inside mixed walkthrough sections (e.g. "Chirpers:" vs "Necromancers:").
                     if (!section.IsDedicatedGuide && context is not null && line.Length <= 80)
@@ -238,12 +282,11 @@ public static partial class StructuredChecklistExtractor
                     continue;
                 }
 
-                var number = match.Groups["num"].Value;
-                var rest = match.Groups["rest"].Value.Trim();
+                var (number, rest) = match.Value;
                 if (rest.Length < 2)
                     continue;
 
-                var nextLine = i + 1 < lines.Length && !NumberedItemRegex().IsMatch(lines[i + 1]) ? lines[i + 1] : string.Empty;
+                var nextLine = i + 1 < lines.Length && MatchItemLine(lines[i + 1]) is null ? lines[i + 1] : string.Empty;
 
                 // Reject table-of-contents / category summary rows like "1. Story Related\n(19)" or "2. Burning Ears\n7/72".
                 if (IsCategorySummaryLine(rest, nextLine))
@@ -254,7 +297,7 @@ public static partial class StructuredChecklistExtractor
                 }
 
                 var (rawName, hint) = SplitNameAndHint(rest);
-                if (string.IsNullOrEmpty(hint) && nextLine.Length is >= 8 and <= 220 && !LooksLikeSubHeading(nextLine, context))
+                if (string.IsNullOrEmpty(hint) && nextLine.Length is >= 8 and <= 240 && !LooksLikeSubHeading(nextLine, context))
                 {
                     hint = nextLine;
                     i++;
@@ -275,14 +318,16 @@ public static partial class StructuredChecklistExtractor
                         continue;
                 }
 
-                var displayName = BuildDescriptiveName(number, rawName, area, hint, context);
-                var dedupeKey = $"{area}|{displayName}";
+                // Avoid repeating the item's own heading as Area when WebGuideHtmlParser emitted an item-level <h3>.
+                var itemArea = MatchItemLine(area) is not null ? string.Empty : area;
+                var displayName = BuildDescriptiveName(number, rawName, itemArea, hint, context);
+                var dedupeKey = $"{itemArea}|{displayName}";
                 if (seen.Add(dedupeKey))
                 {
                     items.Add(new ChecklistItem
                     {
                         Name = displayName,
-                        Area = area,
+                        Area = itemArea,
                         Hint = Truncate(hint, 220),
                         SourceUrl = section.SectionUrl
                     });
@@ -407,8 +452,27 @@ public static partial class StructuredChecklistExtractor
     private static string Truncate(string text, int max) =>
         text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
 
-    [GeneratedRegex(@"^(?:#|No\.?\s*|N°\s*)?(?<num>\d{1,3})(?:\s*[\.\)\-:\]]\s+|\s+-\s+)(?<rest>.+)$", RegexOptions.IgnoreCase)]
+    private static (string Number, string Body)? MatchItemLine(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return null;
+
+        var m1 = NumberedItemRegex().Match(line);
+        if (m1.Success)
+            return (m1.Groups["num"].Value, m1.Groups["rest"].Value.Trim());
+
+        var m2 = PrefixedCollectibleRegex().Match(line);
+        if (m2.Success)
+            return (m2.Groups["num"].Value, m2.Groups["rest"].Value.Trim());
+
+        return null;
+    }
+
+    [GeneratedRegex(@"^(?:#|No\.?\s*|N°\s*)?(?<num>\d{1,3})(?:/\d{1,3})?(?:\s*[\.\)\-–—:\]]\s+|\s+[-–—]\s+)(?<rest>.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex NumberedItemRegex();
+
+    [GeneratedRegex(@"^(?:[A-Za-zÁÉÍÓÚÑáéíóúñ]+(?:\s+[A-Za-zÁÉÍÓÚÑáéíóúñ]+){0,2})\s*(?:#|No\.?\s*|N°\s*)?(?<num>\d{1,3})(?:/\d{1,3})?\s*[:\-–—\.]\s*(?<rest>.+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex PrefixedCollectibleRegex();
 
     [GeneratedRegex(@"^(?:#?\d{1,3}[\.\)\-:\s]|.*\b(?:#|no\.?\s*)\d{1,3}\b)", RegexOptions.IgnoreCase)]
     private static partial Regex NumberedSectionTitleRegex();
@@ -461,6 +525,24 @@ public sealed partial class ChecklistGenerator
             return false;
 
         return CollectibleKeywordRegex().IsMatch(text) || CollectibleCountRegex().IsMatch(text);
+    }
+
+    /// <summary>
+    /// Detects the expected item count (e.g. 72 for "Find all 72 Chirpers") from Steam progress or guide/description text.
+    /// </summary>
+    public static int? DetectExpectedCount(AchievementItem achievement, AchievementGuide? guide = null)
+    {
+        if (achievement.ProgressMax is >= 2 and <= 500)
+            return (int)Math.Round(achievement.ProgressMax.Value);
+
+        var text = $"{achievement.Description}\n{guide?.SummaryText}";
+        foreach (Match m in ExpectedCountRegex().Matches(text))
+        {
+            if (int.TryParse(m.Groups["n"].Value, out var count) && count is >= 2 and <= 500)
+                return count;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -770,4 +852,7 @@ public sealed partial class ChecklistGenerator
 
     [GeneratedRegex(@"(?:\b(?:todos\s+los|todas\s+las|all(?:\s+the)?|\d{2,3})\s+)(?<subject>[a-záéíóúñü]{4,24})", RegexOptions.IgnoreCase)]
     private static partial Regex SubjectAfterQuantifierRegex();
+
+    [GeneratedRegex(@"\b(?:total\s+de|all|los|las|find|collect|locate|encuentra|localizar|recolecta)\s+(?:all\s+)?(?<n>\d{1,3})\b|\b(?<n>\d{2,3})\s+(?:chirpers?|trinadores?|diarios?|journals?|trophies?|trofeos?|collectibles?|coleccionables?|logs?|notes?|relics?|coins?|monedas?|flowers?|vessels?|vantages?)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ExpectedCountRegex();
 }

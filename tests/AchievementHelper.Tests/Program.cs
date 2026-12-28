@@ -2413,6 +2413,39 @@ RunTest("AchievementGuideService.IsDedicatedGuideForTarget distinguishes dedicat
     Assert(!AchievementGuideService.IsDedicatedGuideForTarget("100% Guide + Burning Ears + Necromancer + Weapons", terms), "Mixed 100% guide falsely marked dedicated");
 });
 
+RunTest("ChecklistGenerator.DetectExpectedCount reads total from guide summary or description", () =>
+{
+    var ach = new AchievementItem { DisplayName = "Burning Ears", Description = "Find all Chirpers" };
+    var guide = new AchievementGuide { SummaryText = "• Encuentra todos los Chirpers.\n• El logro requiere localizar un total de 72 Chirpers." };
+    Assert(ChecklistGenerator.DetectExpectedCount(ach, guide) == 72, $"Expected 72, got {ChecklistGenerator.DetectExpectedCount(ach, guide)}");
+    Assert(ChecklistGenerator.DetectExpectedCount(new AchievementItem { Description = "Collect 76 gold coins" }) == 76, "Expected 76");
+});
+
+RunTest("WebGuideHtmlParser extracts all 72 PowerPyx/Wiki Chirpers and StructuredChecklistExtractor prefers it over an 8-item DLC guide", () =>
+{
+    var sb = new System.Text.StringBuilder();
+    sb.Append("<html><head><title>Atomic Heart All 72 Chirper Locations</title></head><body><article>");
+    sb.Append("<h2>Vavilov Complex</h2>");
+    for (int i = 1; i <= 72; i++)
+        sb.Append($"<h3>Chirper #{i}/72 - Audio Log {i}</h3><p>Found on desk {i} inside room {i}.</p>");
+    sb.Append("</article></body></html>");
+
+    var webSections = WebGuideHtmlParser.ExtractSections(sb.ToString(), "https://www.powerpyx.com/atomic-heart-all-chirper-locations/");
+    var dlcSection = new ChecklistSourceSection("Trapped in Limbo", "Chirpers", "https://steamcommunity.com/sharedfiles/filedetails/?id=999#c",
+        "1. Training Course\nOn island\n2. Storms\nUnder palm\n3. Wellspring\nNear pushers", IsDedicatedGuide: false);
+
+    var combined = new List<ChecklistSourceSection> { dlcSection };
+    combined.AddRange(webSections);
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all Chirpers" };
+    var ctx = ChecklistGenerator.BuildExtractionContext(ach);
+    var items = StructuredChecklistExtractor.Extract(combined, ctx);
+
+    Assert(items.Count == 72, $"Expected 72 Chirpers from web guide (beating 3-item DLC guide), got {items.Count}");
+    Assert(items[0].Name.Contains("Audio Log 1") && items[0].Hint.Contains("desk 1"), $"First web item mismatch: {items[0].Name} | {items[0].Hint}");
+    Assert(items[71].Name.Contains("Audio Log 72"), $"Last web item mismatch: {items[71].Name}");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
