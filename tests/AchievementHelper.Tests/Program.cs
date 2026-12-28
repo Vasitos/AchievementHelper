@@ -2446,6 +2446,40 @@ RunTest("WebGuideHtmlParser extracts all 72 PowerPyx/Wiki Chirpers and Structure
     Assert(items[71].Name.Contains("Audio Log 72"), $"Last web item mismatch: {items[71].Name}");
 });
 
+RunTest("WebGuideHtmlParser extracts collectible rows from HTML wiki tables cleanly", () =>
+{
+    var html = """
+    <html><head><title>BioShock Audio Diaries</title></head><body><main>
+      <h2>Medical Pavilion</h2>
+      <table>
+        <tr><td>1</td><td>New Year's Eve Alone</td><td>Kashmir Restaurant, upstairs table</td></tr>
+        <tr><td>2</td><td>Hole in the Bathroom Wall</td><td>Ladies restroom, near the sink</td></tr>
+      </table>
+    </main></body></html>
+    """;
+    var sections = WebGuideHtmlParser.ExtractSections(html, "https://bioshock.fandom.com/wiki/Audio_Diaries");
+    var items = StructuredChecklistExtractor.Extract(sections);
+    Assert(items.Count == 2, $"Expected 2 table items, got {items.Count}");
+    Assert(items[0].Area == "Medical Pavilion" && items[0].Name == "#1 — New Year's Eve Alone" && items[0].Hint.Contains("Kashmir"), $"Row 1 mismatch: {items[0].Area} | {items[0].Name} | {items[0].Hint}");
+    Assert(items[1].Name == "#2 — Hole in the Bathroom Wall" && items[1].Hint.Contains("sink"), $"Row 2 mismatch: {items[1].Name} | {items[1].Hint}");
+});
+
+RunTest("StructuredChecklistExtractor sorts sequential items numerically and avoids repeating long lines in Hint", () =>
+{
+    var sec = new List<ChecklistSourceSection>
+    {
+        new("Guide", "Lab", "https://example.com/g#1",
+            "45. Corner after the elevator. Look behind the red crate next to the door to pick it up before leaving the room.\n" +
+            "2. Desk by the window\n" +
+            "1. Entrance table", IsDedicatedGuide: true)
+    };
+    var items = StructuredChecklistExtractor.Extract(sec);
+    Assert(items.Count == 3 && items[0].Name.StartsWith("#1 ") && items[1].Name.StartsWith("#2 ") && items[2].Name.StartsWith("#45 "),
+        $"Items not sorted numerically: {string.Join(" | ", items.Select(i => i.Name))}");
+    Assert(!items[2].Hint.StartsWith("Corner after the elevator", StringComparison.OrdinalIgnoreCase),
+        $"Hint duplicated Name prefix: Name='{items[2].Name}' Hint='{items[2].Hint}'");
+});
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

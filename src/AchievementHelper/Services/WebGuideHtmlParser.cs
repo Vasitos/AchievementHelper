@@ -61,13 +61,15 @@ public static partial class WebGuideHtmlParser
 
     private static string HtmlToLines(string html)
     {
-        var withBreaks = BlockBreakRegex().Replace(html, "\n");
+        // Keep table cells cleanly separated so Wiki/IGN/PowerPyx collectible tables become "1 — Name — Location".
+        var withCells = TableCellEndRegex().Replace(html, " — ");
+        var withBreaks = BlockBreakRegex().Replace(withCells, "\n");
         var stripped = TagRegex().Replace(withBreaks, " ");
         var decoded = WebUtility.HtmlDecode(stripped).Replace('\u00A0', ' ');
 
         var lines = decoded
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(l => SpacesRegex().Replace(l, " ").Trim())
+            .Select(l => SpacesRegex().Replace(l, " ").Trim().TrimEnd('—').Trim())
             .Where(l => l.Length > 0);
 
         return string.Join("\n", lines);
@@ -87,6 +89,9 @@ public static partial class WebGuideHtmlParser
 
     [GeneratedRegex(@"<h[23]\b[^>]*>(?<text>[\s\S]*?)</h[23]>", RegexOptions.IgnoreCase)]
     private static partial Regex HeadingRegex();
+
+    [GeneratedRegex(@"</td>\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex TableCellEndRegex();
 
     [GeneratedRegex(@"</?(?:p|div|li|br|tr|h[1-6]|dt|dd|blockquote)\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex BlockBreakRegex();

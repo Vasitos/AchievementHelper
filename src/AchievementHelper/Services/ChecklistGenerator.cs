@@ -27,7 +27,8 @@ public sealed record ChecklistSourceBundle(List<ChecklistSourceSection> Sections
 public sealed record ChecklistExtractionContext(
     IReadOnlyList<string> TargetTerms,
     IReadOnlyList<string> ExcludedTerms,
-    string PrimarySubject);
+    string PrimarySubject,
+    int? ExpectedCount = null);
 
 /// <summary>
 /// Parses the JSON checklist returned by the AI, discards items citing URLs outside the guide's sources,
@@ -202,14 +203,14 @@ public static partial class StructuredChecklistExtractor
         if (groups.Count > 1)
         {
             List<ChecklistItem>? bestList = null;
-            var bestScore = -1;
+            var bestScore = int.MinValue;
             foreach (var group in groups)
             {
                 var candidate = ExtractFromSections(group.ToList(), context);
                 if (candidate.Count == 0)
                     continue;
                 var isDedicated = group.Any(s => s.IsDedicatedGuide);
-                var score = candidate.Count * 10 + (isDedicated ? 50 : 0);
+                var score = ScoreCandidateList(candidate, isDedicated, context?.ExpectedCount);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -218,10 +219,63 @@ public static partial class StructuredChecklistExtractor
             }
 
             if (bestList is { Count: > 0 })
-                return bestList;
+                return SortNumericallyIfSequential(bestList);
         }
 
-        return ExtractFromSections(sections, context);
+        return SortNumericallyIfSequential(ExtractFromSections(sections, context));
+    }
+
+    private static int ScoreCandidateList(List<ChecklistItem> candidate, bool isDedicated, int? expectedCount)
+    {
+        var score = isDedicated ? 200 : 0;
+        if (expectedCount is int exp)
+        {
+            // Reward lists close to the expected count (e.g. 72/72 beats 8/72 or 158/72).
+            var diff = Math.Abs(candidate.Count - exp);
+            score += Math.Max(0, 500 - diff * 8);
+            if (candidate.Count >= (int)(exp * 0.85) && candidate.Count <= (int)(exp * 1.15))
+                score += 300;
+        }
+        else
+        {
+            score += Math.Min(candidate.Count, 200) * 5;
+        }
+
+        // Bonus for clean distinct sequential numbering (#1, #2, #3...).
+        var distinctNums = candidate
+            .Select(i => ExtractLeadingNumber(i.Name))
+            .Where(n => n.HasValue)
+            .Select(n => n!.Value)
+            .Distinct()
+            .Count();
+        score += distinctNums * 3;
+        return score;
+    }
+
+    private static List<ChecklistItem> SortNumericallyIfSequential(List<ChecklistItem> items)
+    {
+        if (items.Count < 3)
+            return items;
+
+        var numbered = items.Select((item, idx) => (Item: item, Num: ExtractLeadingNumber(item.Name), Idx: idx)).ToList();
+        var validNums = numbered.Where(x => x.Num.HasValue).Select(x => x.Num!.Value).ToList();
+        // Only sort numerically when numbers are mostly unique (i.e. global #1..#72, not per-zone #1..#5 repeated).
+        if (validNums.Count >= items.Count * 0.8 && validNums.Distinct().Count() >= validNums.Count * 0.85)
+        {
+            return numbered
+                .OrderBy(x => x.Num ?? int.MaxValue)
+                .ThenBy(x => x.Idx)
+                .Select(x => x.Item)
+                .ToList();
+        }
+
+        return items;
+    }
+
+    private static int? ExtractLeadingNumber(string name)
+    {
+        var m = LeadingHashNumberRegex().Match(name ?? string.Empty);
+        return m.Success && int.TryParse(m.Groups["n"].Value, out var n) ? n : null;
     }
 
     private static string StripFragment(string url)
@@ -443,7 +497,19 @@ public static partial class StructuredChecklistExtractor
                 return (text[..idx].Trim(), text[(idx + sep.Length)..].Trim());
         }
 
-        return (Truncate(text, 90), text.Length > 90 ? text : string.Empty);
+        if (text.Length <= 85)
+            return (text, string.Empty);
+
+        // Split at the first natural sentence/clause boundary so Name and Hint never repeat the exact same text.
+        var breakIdx = text.IndexOfAny(['.', ';'], 18, Math.Min(65, text.Length - 18));
+        if (breakIdx > 0 && breakIdx + 2 < text.Length)
+            return (text[..breakIdx].Trim(), text[(breakIdx + 1)..].Trim());
+
+        var spaceIdx = text.LastIndexOf(' ', Math.Min(75, text.Length - 1));
+        if (spaceIdx >= 25 && spaceIdx + 2 < text.Length)
+            return (text[..spaceIdx].Trim() + "…", "…" + text[(spaceIdx + 1)..].Trim());
+
+        return (Truncate(text, 85), string.Empty);
     }
 
     private static string CleanAreaTitle(string? title) =>
@@ -467,6 +533,9 @@ public static partial class StructuredChecklistExtractor
 
         return null;
     }
+
+    [GeneratedRegex(@"^#(?<n>\d{1,3})\b")]
+    private static partial Regex LeadingHashNumberRegex();
 
     [GeneratedRegex(@"^(?:#|No\.?\s*|N°\s*)?(?<num>\d{1,3})(?:/\d{1,3})?(?:\s*[\.\)\-–—:\]]\s+|\s+[-–—]\s+)(?<rest>.+)$", RegexOptions.IgnoreCase)]
     private static partial Regex NumberedItemRegex();
@@ -568,7 +637,8 @@ public sealed partial class ChecklistGenerator
     /// </summary>
     public static ChecklistExtractionContext BuildExtractionContext(
         AchievementItem achievement,
-        IEnumerable<string>? siblingAchievementNames = null)
+        IEnumerable<string>? siblingAchievementNames = null,
+        AchievementGuide? guide = null)
     {
         var subjects = ExtractSubjectKeywords(achievement);
         var targets = new List<string>();
@@ -615,7 +685,7 @@ public sealed partial class ChecklistGenerator
             ? (ToSingular(s) ?? s)
             : achievement.DisplayName.Trim();
 
-        return new ChecklistExtractionContext(distinctTargets, distinctExcluded, primarySubject);
+        return new ChecklistExtractionContext(distinctTargets, distinctExcluded, primarySubject, DetectExpectedCount(achievement, guide));
     }
 
     private static string? ToSingular(string word)

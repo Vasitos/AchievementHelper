@@ -151,10 +151,10 @@ public sealed class AchievementGuideService
             }
         }
 
-        // Search web/wikis/maps for full location guides (PowerPyx, IGN, Fandom, Game8, etc.).
+        // Search web/wikis/maps for full location guides (PowerPyx, IGN, Fandom, Game8, etc.) with clean unquoted query for DuckDuckGo HTML.
         var webQuery = expectedCount is int expCount
-            ? $"\"{game.Name}\" \"all {expCount} {primarySubject}\" OR \"{primarySubject} locations\" guide"
-            : $"\"{game.Name}\" \"{primarySubject}\" all locations guide";
+            ? $"{game.Name} all {expCount} {primarySubject} locations guide"
+            : $"{game.Name} all {primarySubject} locations guide";
         var webHits = await SearchDuckDuckGoAsync(webQuery, ct).ConfigureAwait(false);
         foreach (var hit in webHits.Take(4))
         {
