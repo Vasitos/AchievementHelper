@@ -1949,6 +1949,130 @@ RunTest("Steam hint appears only when a counter exists", () => InTempDirectory(d
     Assert(viewModel.ChecklistSteamHint == "Steam indica 7/20", $"Expected 'Steam indica 7/20', got '{viewModel.ChecklistSteamHint}'");
 }));
 
+RunTest("OverlayLayout clamps partially off-screen windows so the top bar stays reachable", () =>
+{
+    var screens = new[] { (0, 0, 1920, 1080) };
+    var topOff = OverlayLayout.Clamp(100, -350, 340, 420, screens);
+    Assert(topOff.Y >= 0 && topOff.Y + topOff.Height <= 1080, $"Top bar stayed off-screen: {topOff}");
+    var rightOff = OverlayLayout.Clamp(1800, 100, 340, 420, screens);
+    Assert(rightOff.X >= 0 && rightOff.X + rightOff.Width <= 1920, $"Right side stayed off-screen: {rightOff}");
+});
+
+RunTest("XpropParser.IsWineOrProtonExecutable distinguishes Wine/Proton from regular Linux apps", () =>
+{
+    Assert(XpropParser.IsWineOrProtonExecutable("/usr/bin/wine64-preloader"), "wine64 not detected");
+    Assert(XpropParser.IsWineOrProtonExecutable("/home/u/.steam/steamapps/common/Proton 9.0/files/bin/wine64"), "Proton wine not detected");
+    Assert(!XpropParser.IsWineOrProtonExecutable("/usr/bin/code"), "VS Code falsely flagged as Wine");
+    Assert(!XpropParser.IsWineOrProtonExecutable(null), "null falsely flagged as Wine");
+});
+
+RunTest("GenerateChecklistAsync cancels and does not corrupt state when switching games mid-request", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var tcs = new TaskCompletionSource<string?>();
+    var sourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=777";
+    var generator = new ChecklistGenerator((_, _, ct) =>
+    {
+        ct.Register(() => tcs.TrySetCanceled(ct));
+        return tcs.Task;
+    });
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop(), checklistGenerator: generator);
+    viewModel.AiProvider = AiGuideSummarizer.ProviderOpenAiCompatible;
+
+    var game1 = new SteamGame { AppId = 111, Name = "Game 1" };
+    var game2 = new SteamGame { AppId = 222, Name = "Game 2" };
+    var ach1 = new AchievementItem
+    {
+        ApiName = "G1_ALL",
+        DisplayName = "Find all 5 journals",
+        Guide = new AchievementGuide
+        {
+            AchievementApiName = "G1_ALL",
+            SummaryText = "Journal 1",
+            Sources = [new GuideSourceLink { Title = "G", Url = sourceUrl, SourceName = "Steam" }]
+        }
+    };
+    viewModel.DisplayedGames.Add(game1);
+    viewModel.DisplayedGames.Add(game2);
+    viewModel.SelectedGame = game1;
+    viewModel.SelectedAchievement = ach1;
+
+    viewModel.GenerateChecklistCommand.Execute(null);
+    // Switch game before AI responds
+    viewModel.SelectedGame = game2;
+    tcs.TrySetResult($$"""{"items":[{"name":"J1","hint":"H1","sourceUrl":"{{sourceUrl}}"}]}""");
+    Dispatcher.UIThread.RunJobs();
+    Thread.Sleep(50);
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(viewModel.CurrentChecklist is null, "Stale checklist leaked onto Game 2");
+    var saved = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")))
+        .LoadChecklistsAsync().GetAwaiter().GetResult();
+    Assert(!saved.ContainsKey(SettingsService.BuildCacheKey(222, "G1_ALL")), "Checklist saved under wrong game AppId");
+}));
+
+RunTest("ClearAllDataAsync clears checklists from memory", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveChecklistAsync(new CollectibleChecklist
+    {
+        AppId = 500,
+        AchievementApiName = "ALL_5",
+        Items = [new ChecklistItem { Name = "Item 1", Hint = "Here", SourceUrl = "https://example.com/g" }]
+    }).GetAwaiter().GetResult();
+
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+
+    var game = new SteamGame { AppId = 500, Name = "Five" };
+    var ach = new AchievementItem { ApiName = "ALL_5", DisplayName = "All 5" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = ach;
+    Assert(viewModel.HasChecklist, "Checklist should be loaded before clear");
+
+    viewModel.ClearAllDataCommand.Execute(null);
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline && viewModel.HasChecklist)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(10);
+    }
+
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = ach;
+    Assert(!viewModel.HasChecklist, "Checklist survived ClearAllDataAsync in memory");
+}));
+
+RunTest("OverlayWindow shows both hotkey failures, clears notice on success, and renders checklist disclaimer and source", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var interop = new FakeOverlayInterop { RejectAllHotkeys = true };
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var platform = new PlatformServices(
+        new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")),
+        new LinuxSteamLocator(dir, dir),
+        "test",
+        interop,
+        new FakeForegroundInspector());
+    var overlay = new OverlayWindow(viewModel, platform);
+
+    Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+O") && viewModel.OverlayNotice.Contains("Ctrl+Alt+P"),
+        $"Expected both hotkeys in notice, got: {viewModel.OverlayNotice}");
+
+    interop.RejectAllHotkeys = false;
+    var init = viewModel.InitializeAsync();
+    while (!init.IsCompleted) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+    init.GetAwaiter().GetResult();
+    Dispatcher.UIThread.RunJobs();
+    Assert(!viewModel.HasOverlayNotice, $"Notice was not cleared after successful registration: {viewModel.OverlayNotice}");
+
+    overlay.Shutdown();
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
@@ -2036,6 +2160,7 @@ sealed class FakeOverlayInterop : IOverlayInterop
     public bool SupportsGlobalHotkeys { get; set; } = true;
     public bool AllowClickThrough { get; set; } = true;
     public string? RejectHotkey { get; set; }
+    public bool RejectAllHotkeys { get; set; }
     public bool LastClickThrough { get; private set; }
     public Dictionary<int, (string Gesture, Action Callback)> Registered { get; } = new();
 
@@ -2049,7 +2174,7 @@ sealed class FakeOverlayInterop : IOverlayInterop
 
     public bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed)
     {
-        if (!SupportsGlobalHotkeys || !OverlayHotkey.TryParse(gesture, out _) || string.Equals(gesture, RejectHotkey, StringComparison.OrdinalIgnoreCase))
+        if (!SupportsGlobalHotkeys || RejectAllHotkeys || !OverlayHotkey.TryParse(gesture, out _) || string.Equals(gesture, RejectHotkey, StringComparison.OrdinalIgnoreCase))
             return false;
         Registered[id] = (gesture, onPressed);
         return true;

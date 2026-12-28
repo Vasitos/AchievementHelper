@@ -18,6 +18,10 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
     private const uint WmHotkey = 0x0312;
     private const uint WmQuit = 0x0012;
     private const uint LwaAlpha = 0x2;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpFrameChanged = 0x0020;
 
     private readonly List<(Thread Thread, uint ThreadId)> _hotkeys = [];
     private readonly HashSet<IntPtr> _layeredByUs = [];
@@ -30,6 +34,7 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
         if (windowHandle == IntPtr.Zero)
             return false;
         var style = GetWindowLongPtr(windowHandle, GwlExStyle).ToInt64();
+        var addedLayeredNow = false;
         if (enabled)
         {
             // Mouse clicks only go through a layered window. Remember if the style was ours, to give the window back as it was.
@@ -38,6 +43,7 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
                 lock (_gate)
                     _layeredByUs.Add(windowHandle);
                 style |= WsExLayered;
+                addedLayeredNow = true;
             }
 
             style |= WsExTransparent;
@@ -53,8 +59,9 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
         }
 
         SetWindowLongPtr(windowHandle, GwlExStyle, new IntPtr(style | WsExToolWindow));
-        if (enabled)
+        if (addedLayeredNow)
             SetLayeredWindowAttributes(windowHandle, 0, 255, LwaAlpha);
+        SetWindowPos(windowHandle, IntPtr.Zero, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpFrameChanged);
         return (GetWindowLongPtr(windowHandle, GwlExStyle).ToInt64() & WsExTransparent) == (enabled ? WsExTransparent : 0);
     }
     public bool TryRegisterHotkey(IntPtr windowHandle, int id, string gesture, Action onPressed)
@@ -141,6 +148,9 @@ public sealed class WindowsOverlayInterop : IOverlayInterop
 
     [DllImport("user32.dll")]
     private static extern bool SetLayeredWindowAttributes(IntPtr window, uint colorKey, byte alpha, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);

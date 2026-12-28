@@ -24,6 +24,21 @@ public static partial class XpropParser
     }
 
     /// <summary>
+    /// True when the Linux process executable is Wine, Proton, or Steam's compatibility wrapper.
+    /// </summary>
+    public static bool IsWineOrProtonExecutable(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+            return false;
+
+        var fileName = Path.GetFileName(exePath.Replace('\\', '/'));
+        return fileName.StartsWith("wine", StringComparison.OrdinalIgnoreCase)
+               || fileName.Contains("proton", StringComparison.OrdinalIgnoreCase)
+               || fileName.Equals("reaper", StringComparison.OrdinalIgnoreCase)
+               || fileName.StartsWith("pressure-vessel", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// A game run by Proton is a Wine process, so its own file says nothing. The game path is in its command line, as "Z:\home\...\steamapps\common\...".
     /// </summary>
     public static string? GamePathFromCommandLine(IEnumerable<string> arguments)

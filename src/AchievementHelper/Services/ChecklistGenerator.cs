@@ -198,7 +198,7 @@ public sealed partial class ChecklistGenerator
         if (!string.IsNullOrWhiteSpace(achievement.Description))
             sb.AppendLine($"Descripción: {achievement.Description}");
         sb.AppendLine("Texto de la guía:");
-        sb.AppendLine(guide.SummaryText);
+        sb.AppendLine(string.IsNullOrWhiteSpace(guide.RawSourceText) ? guide.SummaryText : guide.RawSourceText);
         return sb.ToString();
     }
 

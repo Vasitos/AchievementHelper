@@ -13,6 +13,7 @@ public sealed partial class MainViewModel
     private ChecklistGenerator _checklistGenerator = null!;
     private Dictionary<string, CollectibleChecklist> _checklists = new(StringComparer.OrdinalIgnoreCase);
     private CollectibleChecklist? _currentChecklist;
+    private CancellationTokenSource? _checklistCts;
     private bool _isGeneratingChecklist;
     private string? _checklistError;
 
@@ -21,7 +22,7 @@ public sealed partial class MainViewModel
 
     private void InitializeChecklist(ChecklistGenerator? checklistGenerator)
     {
-        _checklistGenerator = checklistGenerator ?? new ChecklistGenerator(new AiGuideSummarizer(_steamService.Http));
+        _checklistGenerator = checklistGenerator ?? new ChecklistGenerator(_guideService.AskAiAsync);
         GenerateChecklistCommand = new AsyncRelayCommand(GenerateChecklistAsync, () => CanGenerateChecklist && !IsGeneratingChecklist);
         ToggleChecklistItemCommand = new RelayCommand(param => ToggleChecklistItem(param as ChecklistItem));
     }
@@ -106,6 +107,7 @@ public sealed partial class MainViewModel
 
     private void RefreshChecklistState()
     {
+        _checklistCts?.Cancel();
         ChecklistError = null;
         if (SelectedGame is null || SelectedAchievement is null)
         {
@@ -144,14 +146,24 @@ public sealed partial class MainViewModel
 
     private async Task GenerateChecklistAsync()
     {
-        if (SelectedGame is null || SelectedAchievement is not { Guide: { } guide } achievement)
+        var game = SelectedGame;
+        var achievement = SelectedAchievement;
+        if (game is null || achievement is not { Guide: { } guide })
             return;
+
+        _checklistCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _checklistCts = cts;
+        var ct = cts.Token;
 
         ChecklistError = null;
         IsGeneratingChecklist = true;
         try
         {
-            var generated = await _checklistGenerator.GenerateAsync(SelectedGame.AppId, achievement, guide, BuildCurrentSettings());
+            var generated = await _checklistGenerator.GenerateAsync(game.AppId, achievement, guide, BuildCurrentSettings(), ct);
+            if (ct.IsCancellationRequested || SelectedGame?.AppId != game.AppId || !ReferenceEquals(SelectedAchievement, achievement))
+                return;
+
             if (generated is null)
             {
                 ChecklistError = L.T("No se pudo crear la checklist a partir de las fuentes de esta guía.");
@@ -164,22 +176,30 @@ public sealed partial class MainViewModel
                     item.Done = true;
             }
 
-            var key = SettingsService.BuildCacheKey(SelectedGame.AppId, achievement.ApiName);
+            var key = SettingsService.BuildCacheKey(game.AppId, achievement.ApiName);
             _checklists[key] = generated;
-            await _settingsService.SaveChecklistAsync(generated);
-            CurrentChecklist = generated;
+            await _settingsService.SaveChecklistAsync(generated, ct);
+            if (!ct.IsCancellationRequested && SelectedGame?.AppId == game.AppId && ReferenceEquals(SelectedAchievement, achievement))
+                CurrentChecklist = generated;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a game or achievement switch.
         }
         catch (AiSummaryException ex)
         {
-            ChecklistError = ex.Message;
+            if (!ct.IsCancellationRequested && SelectedGame?.AppId == game.AppId && ReferenceEquals(SelectedAchievement, achievement))
+                ChecklistError = ex.Message;
         }
         catch (Exception ex)
         {
-            ChecklistError = L.T("No se pudo crear la checklist: {0}", ex.Message);
+            if (!ct.IsCancellationRequested && SelectedGame?.AppId == game.AppId && ReferenceEquals(SelectedAchievement, achievement))
+                ChecklistError = L.T("No se pudo crear la checklist: {0}", ex.Message);
         }
         finally
         {
-            IsGeneratingChecklist = false;
+            if (ReferenceEquals(_checklistCts, cts))
+                IsGeneratingChecklist = false;
         }
     }
 

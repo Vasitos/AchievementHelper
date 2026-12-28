@@ -25,6 +25,7 @@ public sealed partial class MainViewModel
     private bool _canClickThrough;
     private bool _followActiveGame = true;
     private string? _overlayNotice;
+    private CancellationTokenSource? _overlaySaveCts;
 
     public RelayCommand ToggleOverlayCommand { get; private set; } = null!;
     public RelayCommand ToggleClickThroughCommand { get; private set; } = null!;
@@ -116,6 +117,8 @@ public sealed partial class MainViewModel
     /// Clicks go through the overlay to the game. It can only be turned on when the shortcut that turns it off is registered,
     /// or the user could not reach the overlay again.
     /// </summary>
+    public bool CanClickThrough => _canClickThrough;
+
     public bool IsOverlayClickThrough
     {
         get => _overlayClickThrough;
@@ -124,6 +127,7 @@ public sealed partial class MainViewModel
             if (value && !_canClickThrough)
             {
                 OverlayNotice ??= L.T("Para dejar pasar los clics hace falta el atajo {0}, que no está disponible.", ClickThroughHotkey);
+                OnPropertyChanged(nameof(IsOverlayClickThrough));
                 return;
             }
 
@@ -200,6 +204,7 @@ public sealed partial class MainViewModel
     public void SetCanClickThrough(bool canClickThrough)
     {
         _canClickThrough = canClickThrough;
+        OnPropertyChanged(nameof(CanClickThrough));
         if (canClickThrough && _wantsClickThrough && !_overlayClickThrough)
             IsOverlayClickThrough = true;
         else if (!canClickThrough && _overlayClickThrough)
@@ -209,7 +214,7 @@ public sealed partial class MainViewModel
     public void SaveOverlayGeometry(int x, int y, int width, int height)
     {
         (_overlayStore.OverlayX, _overlayStore.OverlayY, _overlayStore.OverlayWidth, _overlayStore.OverlayHeight) = (x, y, width, height);
-        SaveOverlaySettings();
+        SaveOverlaySettings(immediate: true);
     }
 
     private void LoadOverlaySettings(AppSettings settings)
@@ -238,10 +243,35 @@ public sealed partial class MainViewModel
         target.FollowActiveGame = _followActiveGame;
     }
 
-    private void SaveOverlaySettings()
+    private void SaveOverlaySettings(bool immediate = false)
     {
-        if (_areSettingsLoaded)
+        if (!_areSettingsLoaded)
+            return;
+
+        _overlaySaveCts?.Cancel();
+        if (immediate)
+        {
             _ = SaveSettingsAsync(BuildCurrentSettings());
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _overlaySaveCts = cts;
+        var snapshot = BuildCurrentSettings();
+        _ = SaveOverlaySettingsDebouncedAsync(snapshot, cts.Token);
+    }
+
+    private async Task SaveOverlaySettingsDebouncedAsync(AppSettings snapshot, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(250, ct).ConfigureAwait(false);
+            await SaveSettingsAsync(snapshot).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer change (e.g. dragging the opacity slider).
+        }
     }
 
     private void NotifyOverlayChanged()

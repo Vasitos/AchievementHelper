@@ -24,4 +24,7 @@ public sealed record AchievementGuide
     /// <summary>Why the guide is incomplete. Not saved, because it can work the next time.</summary>
     [JsonIgnore]
     public string? Notice { get; init; }
+    /// <summary>Uncondensed source excerpts before AI summarization, used to extract collectible checklists accurately.</summary>
+    [JsonIgnore]
+    public string? RawSourceText { get; init; }
 }

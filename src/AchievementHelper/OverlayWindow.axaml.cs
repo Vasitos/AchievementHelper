@@ -130,11 +130,21 @@ public sealed partial class OverlayWindow : Window
         try
         {
             var (x, y, width, height) = _viewModel.OverlayGeometry;
-            var scale = RenderScaling > 0 ? RenderScaling : 1.0;
-            var screens = Screens?.All
+            var allScreens = Screens?.All ?? [];
+            var targetScreen = (x is int px && y is int py)
+                ? allScreens.FirstOrDefault(s => px >= s.WorkingArea.X && px < s.WorkingArea.X + s.WorkingArea.Width && py >= s.WorkingArea.Y && py < s.WorkingArea.Y + s.WorkingArea.Height)
+                : null;
+            targetScreen ??= allScreens.FirstOrDefault();
+            var scale = targetScreen?.Scaling > 0 ? targetScreen.Scaling : (RenderScaling > 0 ? RenderScaling : 1.0);
+            var screens = allScreens
                 .Select(s => (s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height))
-                .ToList() ?? [];
-            var fitted = OverlayLayout.Clamp(x, y, (int)(width * scale), (int)(height * scale), screens);
+                .ToList();
+            var fitted = OverlayLayout.Clamp(
+                x, y,
+                (int)(width * scale), (int)(height * scale),
+                screens,
+                (int)(OverlayLayout.MinWidth * scale),
+                (int)(OverlayLayout.MinHeight * scale));
             Position = new PixelPoint(fitted.X, fitted.Y);
             Width = fitted.Width / scale;
             Height = fitted.Height / scale;
@@ -169,12 +179,17 @@ public sealed partial class OverlayWindow : Window
             return;
         }
 
+        var failedHotkeys = new List<string>();
         if (!interop.TryRegisterHotkey(IntPtr.Zero, ToggleHotkeyId, _viewModel.ToggleOverlayHotkey, () => Dispatcher.UIThread.Post(() => _viewModel.ToggleOverlayCommand.Execute(null))))
-            _viewModel.OverlayNotice = L.T("No se pudo registrar el atajo {0}: otro programa ya lo usa.", _viewModel.ToggleOverlayHotkey);
+            failedHotkeys.Add(_viewModel.ToggleOverlayHotkey);
 
         var canClickThrough = interop.TryRegisterHotkey(IntPtr.Zero, ClickThroughHotkeyId, _viewModel.ClickThroughHotkey, () => Dispatcher.UIThread.Post(() => _viewModel.ToggleClickThroughCommand.Execute(null)));
         if (!canClickThrough)
-            _viewModel.OverlayNotice = L.T("No se pudo registrar el atajo {0}: otro programa ya lo usa.", _viewModel.ClickThroughHotkey);
+            failedHotkeys.Add(_viewModel.ClickThroughHotkey);
+
+        _viewModel.OverlayNotice = failedHotkeys.Count > 0
+            ? L.T("No se pudo registrar el atajo {0}: otro programa ya lo usa.", string.Join(", ", failedHotkeys))
+            : null;
         _viewModel.SetCanClickThrough(canClickThrough);
     }
 
@@ -187,9 +202,11 @@ public sealed partial class OverlayWindow : Window
         try
         {
             var path = await Task.Run(_platform.Foreground.GetForegroundExecutablePath);
-            var before = _tracker.ActiveAppId;
-            var now = _tracker.Update(path, _platform.Foreground.IsCurrentProcess(path));
-            if (now is int appId && appId != before)
+            if (!_viewModel.FollowActiveGame || !_viewModel.IsOverlayVisible)
+                return;
+            var isOwn = _platform.Foreground.IsCurrentProcess(path);
+            var now = _tracker.Update(path, isOwn);
+            if (!isOwn && now is int appId)
                 _viewModel.OnActiveGameChanged(appId);
         }
         catch
@@ -214,6 +231,10 @@ public sealed partial class OverlayWindow : Window
     {
         _saveTimer.Stop();
         if (IsVisible)
-            _viewModel.SaveOverlayGeometry(Position.X, Position.Y, (int)Width, (int)Height);
+        {
+            var w = ClientSize.Width > 0 ? ClientSize.Width : Width;
+            var h = ClientSize.Height > 0 ? ClientSize.Height : Height;
+            _viewModel.SaveOverlayGeometry(Position.X, Position.Y, (int)w, (int)h);
+        }
     }
 }

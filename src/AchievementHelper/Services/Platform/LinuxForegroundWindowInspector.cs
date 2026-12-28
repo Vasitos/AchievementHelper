@@ -20,8 +20,13 @@ public sealed class LinuxForegroundWindowInspector : IForegroundWindowInspector
                 return null;
 
             var exe = File.ResolveLinkTarget($"/proc/{pid}/exe", returnFinalTarget: true)?.FullName;
-            var arguments = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0', StringSplitOptions.RemoveEmptyEntries);
-            return XpropParser.GamePathFromCommandLine(arguments) ?? exe;
+            if (XpropParser.IsWineOrProtonExecutable(exe))
+            {
+                var arguments = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0', StringSplitOptions.RemoveEmptyEntries);
+                return XpropParser.GamePathFromCommandLine(arguments) ?? exe;
+            }
+
+            return exe;
         }
         catch
         {
@@ -41,13 +46,18 @@ public sealed class LinuxForegroundWindowInspector : IForegroundWindowInspector
             UseShellExecute = false,
             CreateNoWindow = true
         }) ?? throw new InvalidOperationException($"{fileName} did not start.");
-        var output = process.StandardOutput.ReadToEnd();
-        if (!process.WaitForExit(500))
+
+        using var cts = new CancellationTokenSource(500);
+        try
         {
-            process.Kill();
+            var outputTask = process.StandardOutput.ReadToEndAsync(cts.Token);
+            process.WaitForExitAsync(cts.Token).GetAwaiter().GetResult();
+            return outputTask.GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { /* Process already exited */ }
             throw new TimeoutException($"{fileName} did not answer.");
         }
-
-        return output;
     }
 }

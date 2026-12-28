@@ -112,9 +112,9 @@ public sealed partial class MainViewModel : ObservableObject
         _settingsService = settingsService;
         _steamService = steamService;
         InitializeOverlay();
-        InitializeChecklist(checklistGenerator);
         DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
+        InitializeChecklist(checklistGenerator);
         _updateChecker = new UpdateCheckerService(_steamService.Http);
         _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _autoRefreshTimer.Tick += async (_, _) =>
@@ -696,6 +696,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedGame, value))
             {
+                RefreshChecklistState();
                 OnPropertyChanged(nameof(HasSelectedGame));
                 OnPropertyChanged(nameof(ListedGame));
                 LaunchGameCommand.RaiseCanExecuteChanged();
@@ -1634,11 +1635,13 @@ public sealed partial class MainViewModel : ObservableObject
         OpenAiApiKey = string.Empty;
         _userLibraryGames.Clear();
         _allAchievements.Clear();
+        _checklists.Clear();
         DisplayedGames.Clear();
         OnPropertyChanged(nameof(ShelfGames));
         DisplayedAchievements.Clear();
         SelectedGame = null;
         SelectedAchievement = null;
+        RefreshChecklistState();
         ErrorMessage = null;
         FriendProfileInput = string.Empty;
         ClearFriendComparison();

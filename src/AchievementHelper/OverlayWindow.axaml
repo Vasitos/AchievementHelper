@@ -111,10 +111,12 @@
                                             <TextBlock Classes="label" Text="{l:T 'Checklist de coleccionables'}" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <TextBlock Classes="caption" IsVisible="{Binding HasChecklistSteamHint}" Text="{Binding ChecklistSteamHint}" />
+                                        <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                   Text="{l:T 'Generado por IA a partir de las fuentes; puede tener errores.'}" />
                                         <ItemsControl ItemsSource="{Binding OverlayPendingChecklistItems}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="m:ChecklistItem">
-                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,2">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2">
                                                         <CheckBox IsChecked="{Binding Done, Mode=OneWay}"
                                                                   Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ToggleChecklistItemCommand}"
                                                                   CommandParameter="{Binding}"
@@ -123,6 +125,12 @@
                                                             <TextBlock Classes="label" Text="{Binding Name}" TextWrapping="Wrap" />
                                                             <TextBlock Classes="caption" Text="{Binding Hint}" TextWrapping="Wrap" />
                                                         </StackPanel>
+                                                        <Button Grid.Column="2" Classes="small" Content="{l:T 'Fuente'}"
+                                                                ctrl:Icon.Data="{StaticResource IconExternal}"
+                                                                Theme="{StaticResource LinkButtonTheme}"
+                                                                ToolTip.Tip="{Binding SourceUrl}"
+                                                                Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUrlCommand}"
+                                                                CommandParameter="{Binding SourceUrl}" />
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -159,12 +167,12 @@
             <Border Grid.Row="3" Background="{StaticResource FieldBrush}" Padding="8,4,4,4">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                     <StackPanel Spacing="3">
-                        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasOverlayNotice}">
-                            <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" MaxWidth="260"
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding HasOverlayNotice}">
+                            <TextBlock Classes="caption" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap"
                                        Text="{Binding OverlayNotice}" AutomationProperties.LiveSetting="Polite" />
-                            <Button Classes="icon" ctrl:Icon.Data="{StaticResource IconClose}" Theme="{StaticResource LinkButtonTheme}"
+                            <Button Grid.Column="1" Classes="icon" ctrl:Icon.Data="{StaticResource IconClose}" Theme="{StaticResource LinkButtonTheme}"
                                     AutomationProperties.Name="{l:T 'Cerrar aviso'}" Command="{Binding DismissOverlayNoticeCommand}" />
-                        </StackPanel>
+                        </Grid>
                         <CheckBox Content="{l:T 'Seguir al juego activo'}" IsChecked="{Binding FollowActiveGame, Mode=TwoWay}" />
                         <TextBlock Classes="caption" TextWrapping="Wrap"
                                    Text="{l:T 'En pantalla completa exclusiva el overlay no se ve; usa ventana sin bordes.'}" />
