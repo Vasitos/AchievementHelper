@@ -10,7 +10,7 @@
 [![Release](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml/badge.svg)](https://github.com/Vasitos/AchievementHelper/actions/workflows/release.yml)
 [![semantic-release](https://img.shields.io/badge/semantic--release-conventional-e10079)](https://semantic-release.gitbook.io)
 
-[English](README.md) · **Español**
+[English](README.md) · **Español** · [日本語](README.ja.md)
 
 [Sitio web](https://vasitos.github.io/AchievementHelper/) · [Descargas](https://github.com/Vasitos/AchievementHelper/releases/latest) · [Informar de un fallo](https://github.com/Vasitos/AchievementHelper/issues)
 
@@ -107,11 +107,6 @@ La web está en `docs/web` y no necesita compilación. La guía completa para co
 | `feat:` | Menor (`1.3.2` → `1.4.0`) |
 | `feat!:` o pie `BREAKING CHANGE:` | Mayor (`1.3.2` → `2.0.0`) |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | No publica |
-
-## Contribuidores
-
-- [Miguel Zapata (@MiZapataa)](https://github.com/MiZapataa)
-- [Daves2126](https://github.com/Daves2126)
 
 ---
 
