@@ -1722,6 +1722,10 @@ RunTest("OverlayWindow shows a notice and blocks click-through when a hotkey is 
         new FakeForegroundInspector());
     var overlay = new OverlayWindow(viewModel, platform);
 
+    // By default global hotkeys are opt-in (off), so nothing is registered at startup.
+    Assert(interop.Registered.Count == 0 && !viewModel.HasOverlayNotice, "Hotkeys must not be registered while opt-in is off");
+
+    viewModel.EnableOverlayHotkeys = true;
     Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+P"), $"Expected notice for taken hotkey, got: {viewModel.OverlayNotice}");
     viewModel.IsOverlayClickThrough = true;
     Assert(!viewModel.IsOverlayClickThrough, "Click-through must stay off when its shortcut is unavailable");
@@ -2050,6 +2054,7 @@ RunTest("ClearAllDataAsync clears checklists from memory", () => InTempDirectory
 RunTest("OverlayWindow shows both hotkey failures, clears notice on success, and renders checklist disclaimer and source", () => InTempDirectory(dir =>
 {
     var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    settingsService.SaveSettingsAsync(new AppSettings { EnableOverlayHotkeys = true }).GetAwaiter().GetResult();
     var interop = new FakeOverlayInterop { RejectAllHotkeys = true };
     var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
     var platform = new PlatformServices(
@@ -2060,6 +2065,7 @@ RunTest("OverlayWindow shows both hotkey failures, clears notice on success, and
         new FakeForegroundInspector());
     var overlay = new OverlayWindow(viewModel, platform);
 
+    viewModel.EnableOverlayHotkeys = true;
     Assert(viewModel.HasOverlayNotice && viewModel.OverlayNotice!.Contains("Ctrl+Alt+O") && viewModel.OverlayNotice.Contains("Ctrl+Alt+P"),
         $"Expected both hotkeys in notice, got: {viewModel.OverlayNotice}");
 
@@ -2249,6 +2255,7 @@ RunTest("OverlayWindow never calls SetClickThrough while click-through stays off
     Dispatcher.UIThread.RunJobs();
     Assert(interop.SetClickThroughCalls == 0, $"SetClickThrough should not be called when off, got {interop.SetClickThroughCalls}");
 
+    viewModel.EnableOverlayHotkeys = true;
     viewModel.IsOverlayClickThrough = true;
     Dispatcher.UIThread.RunJobs();
     Assert(interop.SetClickThroughCalls == 1 && interop.LastClickThrough, "SetClickThrough(true) not called");

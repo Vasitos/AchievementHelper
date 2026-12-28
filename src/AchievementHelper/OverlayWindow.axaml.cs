@@ -122,12 +122,6 @@ public sealed partial class OverlayWindow : Window
             return;
 
         _hotkeyHandle = _hotkeyHost.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
-        if (_platform.Overlay.SupportsGlobalHotkeys && !_wndProcHooked)
-        {
-            Win32Properties.AddWndProcHookCallback(_hotkeyHost, OnHostWndProc);
-            _wndProcHooked = true;
-        }
-
         RegisterHotkeys();
     }
 
@@ -285,6 +279,19 @@ public sealed partial class OverlayWindow : Window
     {
         var interop = _platform.Overlay;
         interop.UnregisterAll(_hotkeyHandle);
+
+        if (!_viewModel.EnableOverlayHotkeys)
+        {
+            if (_hotkeyHost is not null && _wndProcHooked)
+            {
+                Win32Properties.RemoveWndProcHookCallback(_hotkeyHost, OnHostWndProc);
+                _wndProcHooked = false;
+            }
+
+            _viewModel.SetCanClickThrough(false);
+            return;
+        }
+
         if (!interop.SupportsGlobalHotkeys)
         {
             _viewModel.SetCanClickThrough(false);
@@ -293,8 +300,18 @@ public sealed partial class OverlayWindow : Window
         }
 
         // Wait until the real host window has an HWND when running with a host window.
-        if (_hotkeyHost is not null && _hotkeyHandle == IntPtr.Zero)
-            return;
+        if (_hotkeyHost is not null)
+        {
+            if (_hotkeyHandle == IntPtr.Zero)
+                _hotkeyHandle = _hotkeyHost.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (_hotkeyHandle == IntPtr.Zero)
+                return;
+            if (!_wndProcHooked)
+            {
+                Win32Properties.AddWndProcHookCallback(_hotkeyHost, OnHostWndProc);
+                _wndProcHooked = true;
+            }
+        }
 
         var failedHotkeys = new List<string>();
         if (!interop.TryRegisterHotkey(_hotkeyHandle, ToggleHotkeyId, _viewModel.ToggleOverlayHotkey, () => Dispatcher.UIThread.Post(() => _viewModel.ToggleOverlayCommand.Execute(null))))

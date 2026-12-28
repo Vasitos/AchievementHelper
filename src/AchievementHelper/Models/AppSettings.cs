@@ -30,6 +30,7 @@ public sealed class AppSettings
     public bool OverlayFolded { get; set; }
     public bool FollowActiveGame { get; set; } = true;
     public bool ShowBorderlessOverlayHint { get; set; } = true;
+    public bool EnableOverlayHotkeys { get; set; }
     public string ToggleOverlayHotkey { get; set; } = "Ctrl+Alt+O";
     public string ClickThroughHotkey { get; set; } = "Ctrl+Alt+P";
 
