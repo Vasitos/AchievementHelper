@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace AchievementHelper.Services;
 
 /// <summary>
-/// Pure HTML parser that extracts zone-grouped readable sections from public web/wiki collectible guides
-/// (such as PowerPyx, Fandom, IGN, Game8, StrategyWiki) without external dependencies.
+/// Pure HTML parser that extracts zone-grouped readable sections and hub sub-page links from public web/wiki
+/// collectible guides (PowerPyx, Fandom, IGN, Game8, StrategyWiki) without external dependencies.
 /// </summary>
 public static partial class WebGuideHtmlParser
 {
@@ -15,14 +15,15 @@ public static partial class WebGuideHtmlParser
         if (string.IsNullOrWhiteSpace(html) || string.IsNullOrWhiteSpace(pageUrl))
             return sections;
 
-        var titleMatch = TitleTagRegex().Match(html);
+        var normalizedHtml = UnescapeJsonHtmlIfNeeded(html);
+        var titleMatch = TitleTagRegex().Match(normalizedHtml);
         var pageTitle = titleMatch.Success
             ? CleanInline(titleMatch.Groups["t"].Value)
             : fallbackTitle;
 
         // Keep <main> or <article> when present so navigation/sidebars don't pollute collectible lists.
-        var articleMatch = MainOrArticleRegex().Match(html);
-        var body = articleMatch.Success ? articleMatch.Groups["body"].Value : html;
+        var articleMatch = MainOrArticleRegex().Match(normalizedHtml);
+        var body = articleMatch.Success ? articleMatch.Groups["body"].Value : normalizedHtml;
 
         // Strip scripts, styles, nav, footer, aside, svg.
         body = NoiseBlockRegex().Replace(body, "\n");
@@ -50,13 +51,67 @@ public static partial class WebGuideHtmlParser
             if (chunkText.Length < 15)
                 continue;
 
-            // If the heading itself is an item (e.g. "<h3>Chirper #1 - Welcome</h3>"), prepend it to the text
-            // so StructuredChecklistExtractor captures both the item name and its description paragraph!
             var combinedText = $"{heading}\n{chunkText}";
             sections.Add(new ChecklistSourceSection(pageTitle, heading, pageUrl, combinedText, IsDedicatedGuide: true));
         }
 
         return sections;
+    }
+
+    /// <summary>
+    /// Extracts same-domain sub-page URLs from a wiki hub page (e.g. IGN's "Chirpers_-_Vavilov_Complex",
+    /// "Chirpers_-_VDNH") whose URL or link text mentions any of <paramref name="subjectTerms"/>.
+    /// </summary>
+    public static List<string> ExtractSubGuideLinks(string html, string pageUrl, IReadOnlyList<string> subjectTerms)
+    {
+        var results = new List<string>();
+        if (string.IsNullOrWhiteSpace(html) || !Uri.TryCreate(pageUrl, UriKind.Absolute, out var baseUri) || subjectTerms.Count == 0)
+            return results;
+
+        var normalized = UnescapeJsonHtmlIfNeeded(html);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { pageUrl.TrimEnd('/') };
+
+        foreach (Match m in AnchorHrefRegex().Matches(normalized))
+        {
+            var href = WebUtility.HtmlDecode(m.Groups["href"].Value).Trim();
+            var label = CleanInline(m.Groups["label"].Value);
+            if (string.IsNullOrWhiteSpace(href) || href.StartsWith('#') || href.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (!Uri.TryCreate(baseUri, href, out var resolved))
+                continue;
+            if (!resolved.Host.Equals(baseUri.Host, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (resolved.Scheme != Uri.UriSchemeHttps && resolved.Scheme != Uri.UriSchemeHttp)
+                continue;
+
+            var cleanUrl = resolved.GetLeftPart(UriPartial.Path).TrimEnd('/');
+            if (cleanUrl.Equals(baseUri.GetLeftPart(UriPartial.Path).TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var matchesSubject = subjectTerms.Any(t =>
+                t.Length >= 4 && (cleanUrl.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                  || label.Contains(t, StringComparison.OrdinalIgnoreCase)));
+            if (!matchesSubject)
+                continue;
+
+            if (seen.Add(cleanUrl))
+                results.Add(cleanUrl);
+        }
+
+        return results;
+    }
+
+    private static string UnescapeJsonHtmlIfNeeded(string html)
+    {
+        if (!html.Contains("\\u003c", StringComparison.OrdinalIgnoreCase))
+            return html;
+
+        return html
+            .Replace("\\u003c", "<", StringComparison.OrdinalIgnoreCase)
+            .Replace("\\u003e", ">", StringComparison.OrdinalIgnoreCase)
+            .Replace("\\u0026", "&", StringComparison.OrdinalIgnoreCase)
+            .Replace("\\\"", "\"", StringComparison.Ordinal);
     }
 
     private static string HtmlToLines(string html)
@@ -89,6 +144,9 @@ public static partial class WebGuideHtmlParser
 
     [GeneratedRegex(@"<h[23]\b[^>]*>(?<text>[\s\S]*?)</h[23]>", RegexOptions.IgnoreCase)]
     private static partial Regex HeadingRegex();
+
+    [GeneratedRegex(@"<a\b[^>]*href=""(?<href>[^""]+)""[^>]*>(?<label>[\s\S]{0,160}?)</a>", RegexOptions.IgnoreCase)]
+    private static partial Regex AnchorHrefRegex();
 
     [GeneratedRegex(@"</td>\s*", RegexOptions.IgnoreCase)]
     private static partial Regex TableCellEndRegex();

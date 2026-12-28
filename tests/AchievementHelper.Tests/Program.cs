@@ -2480,6 +2480,77 @@ RunTest("StructuredChecklistExtractor sorts sequential items numerically and avo
         $"Hint duplicated Name prefix: Name='{items[2].Name}' Hint='{items[2].Hint}'");
 });
 
+RunTest("StructuredChecklistExtractor fuses complementary guides into a complete 72-item checklist", () =>
+{
+    var sb1 = new System.Text.StringBuilder();
+    for (int i = 1; i <= 40; i++)
+        sb1.AppendLine($"#{i} - Chirper {i}: In area A room {i}");
+
+    var sb2 = new System.Text.StringBuilder();
+    for (int i = 35; i <= 72; i++)
+        sb2.AppendLine($"#{i} - Chirper {i}: Detailed location in area B room {i} behind the desk");
+
+    var sections = new List<ChecklistSourceSection>
+    {
+        new("Guide Part 1", "Vavilov", "https://steamcommunity.com/sharedfiles/filedetails/?id=101#s1", sb1.ToString(), IsDedicatedGuide: true),
+        new("Guide Part 2", "VDNH", "https://www.ign.com/wikis/atomic-heart/Chirpers_-_VDNH", sb2.ToString(), IsDedicatedGuide: true)
+    };
+
+    var ach = new AchievementItem { ApiName = "BURNING_EARS", DisplayName = "Burning Ears", Description = "Find all 72 Chirpers", ProgressMax = 72 };
+    var ctx = ChecklistGenerator.BuildExtractionContext(ach);
+    var items = StructuredChecklistExtractor.Extract(sections, ctx);
+
+    Assert(items.Count == 72, $"Expected fused 72 items, got {items.Count}");
+    Assert(items[0].Name.StartsWith("#1 ") && items[0].SourceUrl.Contains("id=101"), "Item #1 should come from Guide 1");
+    Assert(items[71].Name.StartsWith("#72 ") && items[71].SourceUrl.Contains("ign.com"), "Item #72 should come from Guide 2");
+});
+
+RunTest("WebGuideHtmlParser.ExtractSubGuideLinks discovers JSON-escaped IGN zone sub-pages", () =>
+{
+    var ignSnippet = """
+    <script>{"html":"\u003ca href=\"https://www.ign.com/wikis/atomic-heart/Chirpers_-_Vavilov_Complex\"\u003eChirpers: Vavilov Complex\u003c/a\u003e \u003ca href=\"https://www.ign.com/wikis/atomic-heart/Chirpers_-_VDNH\"\u003eChirpers: VDNH\u003c/a\u003e \u003ca href=\"https://other.example/Chirpers\"\u003eExternal\u003c/a\u003e"}</script>
+    """;
+    var links = WebGuideHtmlParser.ExtractSubGuideLinks(ignSnippet, "https://www.ign.com/wikis/atomic-heart/Chirpers", ["Chirpers"]);
+    Assert(links.Count == 2 && links[0].EndsWith("Chirpers_-_Vavilov_Complex") && links[1].EndsWith("Chirpers_-_VDNH"),
+        $"Sub-guide extraction failed: {string.Join(" | ", links)}");
+});
+
+RunTest("ChecklistGenerator.MergePreservingProgress keeps Done flags when regenerating or importing", () =>
+{
+    var existing = new CollectibleChecklist
+    {
+        AppId = 668580,
+        AchievementApiName = "BURNING_EARS",
+        Items = [new ChecklistItem { Name = "#1 — Chirper 1", Hint = "Old", SourceUrl = "https://a.com", Done = true }]
+    };
+    var incoming = new CollectibleChecklist
+    {
+        AppId = 668580,
+        AchievementApiName = "BURNING_EARS",
+        Items =
+        [
+            new ChecklistItem { Name = "#1 — Chirper 1 (Updated)", Hint = "New", SourceUrl = "https://b.com", Done = false },
+            new ChecklistItem { Name = "#2 — Chirper 2", Hint = "Room 2", SourceUrl = "https://b.com", Done = false }
+        ]
+    };
+    var merged = ChecklistGenerator.MergePreservingProgress(existing, incoming, appendOnly: false);
+    Assert(merged.Items.Count == 2 && merged.Items[0].Done && !merged.Items[1].Done, "Done flag was not preserved across merge");
+});
+
+RunTest("MainViewModel.AddManualChecklistItemCommand adds custom items and persists", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game = new SteamGame { AppId = 900, Name = "Custom Game" };
+    viewModel.DisplayedGames.Add(game);
+    viewModel.SelectedGame = game;
+    viewModel.SelectedAchievement = new AchievementItem { ApiName = "CUSTOM", DisplayName = "Custom Steps" };
+
+    viewModel.NewChecklistItemText = "Hablar con el mercader antes del capítulo 3";
+    viewModel.AddManualChecklistItemCommand.Execute(null);
+    Assert(viewModel.HasChecklist && viewModel.CurrentChecklist!.Items.Count == 1 && viewModel.NewChecklistItemText.Length == 0, "Manual item was not added");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

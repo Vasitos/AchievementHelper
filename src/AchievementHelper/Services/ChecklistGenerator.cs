@@ -202,8 +202,7 @@ public static partial class StructuredChecklistExtractor
 
         if (groups.Count > 1)
         {
-            List<ChecklistItem>? bestList = null;
-            var bestScore = int.MinValue;
+            var candidates = new List<(List<ChecklistItem> Items, bool IsDedicated, int Score)>();
             foreach (var group in groups)
             {
                 var candidate = ExtractFromSections(group.ToList(), context);
@@ -211,18 +210,83 @@ public static partial class StructuredChecklistExtractor
                     continue;
                 var isDedicated = group.Any(s => s.IsDedicatedGuide);
                 var score = ScoreCandidateList(candidate, isDedicated, context?.ExpectedCount);
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    bestList = candidate;
-                }
+                candidates.Add((candidate, isDedicated, score));
             }
 
-            if (bestList is { Count: > 0 })
-                return SortNumericallyIfSequential(bestList);
+            if (candidates.Count > 0)
+            {
+                candidates.Sort((a, b) => b.Score.CompareTo(a.Score));
+                var best = candidates[0];
+                // If the best single guide is incomplete (or guides are split into parts/zones), fuse complementary numbered items across guides!
+                var fused = FuseComplementaryGuides(candidates, context?.ExpectedCount);
+                var chosen = fused.Count > best.Items.Count ? fused : best.Items;
+                return SortNumericallyIfSequential(chosen);
+            }
         }
 
         return SortNumericallyIfSequential(ExtractFromSections(sections, context));
+    }
+
+    /// <summary>
+    /// Fuses complementary guides (e.g. Part 1/Part 2/Part 3 or Steam + Wiki) by item number (#1..#72),
+    /// keeping the richest description and exact SourceUrl for each number without exceeding the expected count.
+    /// </summary>
+    public static List<ChecklistItem> FuseComplementaryGuides(
+        IReadOnlyList<(List<ChecklistItem> Items, bool IsDedicated, int Score)> candidates,
+        int? expectedCount)
+    {
+        if (candidates.Count == 0)
+            return [];
+
+        var best = candidates[0].Items;
+        if (expectedCount is int exp && best.Count >= exp)
+            return best;
+
+        var byNumber = new Dictionary<int, (ChecklistItem Item, int Quality)>();
+        var unnumbered = new List<ChecklistItem>();
+        var seenUnnumbered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (list, isDedicated, _) in candidates)
+        {
+            foreach (var item in list)
+            {
+                var num = ExtractLeadingNumber(item.Name);
+                if (num is int n && (expectedCount is null || (n >= 1 && n <= expectedCount.Value)))
+                {
+                    var quality = (isDedicated ? 200 : 0) + item.Name.Length + item.Hint.Length + (item.HasArea ? 40 : 0);
+                    if (!byNumber.TryGetValue(n, out var existing) || quality > existing.Quality)
+                        byNumber[n] = (item, quality);
+                }
+                else if (seenUnnumbered.Add($"{item.Area}|{item.Name}"))
+                {
+                    unnumbered.Add(item);
+                }
+            }
+        }
+
+        if (byNumber.Count > best.Count)
+            return byNumber.OrderBy(kv => kv.Key).Select(kv => kv.Value.Item).ToList();
+
+        // Also combine multi-part dedicated zone guides whose items have distinct areas/names (e.g. IGN zone sub-pages).
+        var dedicatedLists = candidates.Where(c => c.IsDedicated).Select(c => c.Items).ToList();
+        if (dedicatedLists.Count > 1)
+        {
+            var merged = new List<ChecklistItem>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var list in dedicatedLists)
+            {
+                foreach (var item in list)
+                {
+                    if (seen.Add($"{item.Area}|{item.Name}"))
+                        merged.Add(item);
+                }
+            }
+
+            if (merged.Count > best.Count && (expectedCount is null || merged.Count <= (int)(expectedCount.Value * 1.25)))
+                return merged;
+        }
+
+        return best;
     }
 
     private static int ScoreCandidateList(List<ChecklistItem> candidate, bool isDedicated, int? expectedCount)
@@ -919,6 +983,75 @@ public sealed partial class ChecklistGenerator
 
     [GeneratedRegex(@"\b([2-9]|[1-9]\d+)\s+(diarios?|notas?|objetos?|piezas?|reliquias?|fragmentos?|llaves?|cofres?|cartas?|trinadores?|trofeos?|poderes?|journals?|notes?|items?|pieces?|relics?|shards?|keys?|chests?|letters?|collectibles?|logs?|chirpers?|trophies?|powers?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex CollectibleCountRegex();
+
+    /// <summary>
+    /// Merges a newly generated/imported checklist with an existing one, preserving every item's Done flag
+    /// and appending any new items/reference links without duplicates.
+    /// </summary>
+    public static CollectibleChecklist MergePreservingProgress(CollectibleChecklist existing, CollectibleChecklist incoming, bool appendOnly = false)
+    {
+        var doneByName = existing.Items
+            .Where(i => i.Done)
+            .Select(i => i.Name.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var doneByNumber = existing.Items
+            .Where(i => i.Done)
+            .Select(i => ExtractNumber(i.Name))
+            .Where(n => n.HasValue)
+            .Select(n => n!.Value)
+            .ToHashSet();
+
+        var mergedItems = new List<ChecklistItem>();
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (appendOnly)
+        {
+            foreach (var item in existing.Items)
+            {
+                if (seenKeys.Add($"{item.Area}|{item.Name}"))
+                    mergedItems.Add(item);
+            }
+        }
+
+        foreach (var item in incoming.Items)
+        {
+            var num = ExtractNumber(item.Name);
+            if (!item.Done && (doneByName.Contains(item.Name.Trim()) || (num is int n && doneByNumber.Contains(n))))
+                item.Done = true;
+
+            if (seenKeys.Add($"{item.Area}|{item.Name}"))
+                mergedItems.Add(item);
+        }
+
+        var mergedRefs = existing.ReferenceLinks
+            .Concat(incoming.ReferenceLinks)
+            .Where(r => !string.IsNullOrWhiteSpace(r.Url))
+            .DistinctBy(r => r.Url, StringComparer.OrdinalIgnoreCase)
+            .Take(10)
+            .ToList();
+
+        return new CollectibleChecklist
+        {
+            AppId = incoming.AppId != 0 ? incoming.AppId : existing.AppId,
+            AchievementApiName = !string.IsNullOrWhiteSpace(incoming.AchievementApiName) ? incoming.AchievementApiName : existing.AchievementApiName,
+            Items = mergedItems,
+            ReferenceLinks = mergedRefs,
+            UsedAi = incoming.UsedAi,
+            GeneratedAt = DateTimeOffset.UtcNow,
+            SteamCounter = incoming.SteamCounter ?? existing.SteamCounter,
+            SteamCounterTarget = incoming.SteamCounterTarget ?? existing.SteamCounterTarget
+        };
+    }
+
+    private static int? ExtractNumber(string name)
+    {
+        var m = LeadingNumberRegex().Match(name ?? string.Empty);
+        return m.Success && int.TryParse(m.Groups["n"].Value, out var n) ? n : null;
+    }
+
+    [GeneratedRegex(@"^#(?<n>\d{1,3})\b")]
+    private static partial Regex LeadingNumberRegex();
 
     [GeneratedRegex(@"(?:\b(?:todos\s+los|todas\s+las|all(?:\s+the)?|\d{2,3})\s+)(?<subject>[a-záéíóúñü]{4,24})", RegexOptions.IgnoreCase)]
     private static partial Regex SubjectAfterQuantifierRegex();

@@ -682,6 +682,24 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
 
+                                                    <!-- Merge from any Steam or Web guide URL & add custom step -->
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,4,0,0">
+                                                        <TextBox Text="{Binding ImportChecklistUrlInput}"
+                                                                 AutomationProperties.Name="{l:T 'Pegar enlace de guía para fusionar'}"
+                                                                 PlaceholderText="{l:T 'Pegar URL de otra guía (Steam, Wiki, PowerPyx) para fusionar...'}" />
+                                                        <Button Grid.Column="1" Classes="small" Content="{l:T 'Importar URL'}"
+                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                Command="{Binding ImportChecklistFromUrlCommand}" />
+                                                    </Grid>
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                                        <TextBox Text="{Binding NewChecklistItemText}"
+                                                                 AutomationProperties.Name="{l:T 'Añadir ítem o paso manual'}"
+                                                                 PlaceholderText="{l:T 'Añadir ítem o paso manualmente...'}" />
+                                                        <Button Grid.Column="1" Classes="small" Content="{l:T 'Añadir'}"
+                                                                Theme="{StaticResource SecondaryButtonTheme}"
+                                                                Command="{Binding AddManualChecklistItemCommand}" />
+                                                    </Grid>
+
                                                     <!-- Reference links (full guides, maps, video walkthroughs) -->
                                                     <StackPanel Spacing="4" IsVisible="{Binding HasChecklistReferenceLinks}" Margin="0,6,0,0">
                                                         <TextBlock Classes="caption" Text="{l:T 'Guías, mapas y enlaces de ubicación'}" />

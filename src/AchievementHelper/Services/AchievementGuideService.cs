@@ -189,6 +189,19 @@ public sealed class AchievementGuideService
                 var webSections = WebGuideHtmlParser.ExtractSections(webHtml, hit.Url, hit.Title);
                 if (webSections.Count > 0)
                     sections.AddRange(webSections);
+
+                // If this page is a wiki hub (e.g. IGN's "Chirpers" linking to Vavilov, VDNH, Forester Village sub-pages),
+                // follow up to 6 same-domain zone sub-pages to collect all items across every area!
+                var subLinks = WebGuideHtmlParser.ExtractSubGuideLinks(webHtml, hit.Url, matchTerms);
+                foreach (var subUrl in subLinks.Take(6))
+                {
+                    var subHtml = await FetchPublicWebGuideHtmlAsync(subUrl, ct).ConfigureAwait(false);
+                    if (string.IsNullOrWhiteSpace(subHtml))
+                        continue;
+                    var subSections = WebGuideHtmlParser.ExtractSections(subHtml, subUrl, hit.Title);
+                    if (subSections.Count > 0)
+                        sections.AddRange(subSections);
+                }
             }
         }
 
@@ -226,6 +239,62 @@ public sealed class AchievementGuideService
             .ToList();
 
         return new ChecklistSourceBundle(sections, dedupedRefs);
+    }
+
+    /// <summary>
+    /// Harvests sections directly from a user-supplied Steam Community Guide or public web/wiki URL
+    /// (following wiki hub sub-pages automatically when applicable).
+    /// </summary>
+    public async Task<ChecklistSourceBundle?> HarvestChecklistFromUrlAsync(
+        string url,
+        AchievementItem achievement,
+        CancellationToken ct = default)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return null;
+
+        var cleanUrl = StripFragment(uri.AbsoluteUri);
+        var sections = new List<ChecklistSourceSection>();
+        var refs = new List<GuideSourceLink>
+        {
+            new() { Title = uri.Host, Url = cleanUrl, SourceName = uri.Host, IsDirectReference = true }
+        };
+
+        if (cleanUrl.Contains("steamcommunity.com/sharedfiles/filedetails", StringComparison.OrdinalIgnoreCase))
+        {
+            var detail = await FetchAndParseGuideAsync(cleanUrl, ct).ConfigureAwait(false);
+            if (detail is not null)
+            {
+                refs[0] = new GuideSourceLink { Title = detail.Title, Url = detail.BaseUrl, SourceName = L.T("Guía de Steam Community"), IsDirectReference = true };
+                foreach (var sec in detail.Sections)
+                {
+                    if (string.IsNullOrWhiteSpace(sec.CleanText) || StructuredChecklistExtractor.IsBoilerplateSectionTitle(sec.Title))
+                        continue;
+                    var secUrl = string.IsNullOrWhiteSpace(sec.SectionId) ? detail.BaseUrl : $"{detail.BaseUrl}#{sec.SectionId}";
+                    sections.Add(new ChecklistSourceSection(detail.Title, sec.Title, secUrl, sec.CleanText, IsDedicatedGuide: true));
+                }
+            }
+        }
+        else
+        {
+            var html = await FetchPublicWebGuideHtmlAsync(cleanUrl, ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(html))
+                return null;
+
+            sections.AddRange(WebGuideHtmlParser.ExtractSections(html, cleanUrl, uri.Host));
+            var matchTerms = BuildCandidateNames(achievement)
+                .Concat(ChecklistGenerator.ExtractSubjectKeywords(achievement))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            foreach (var subUrl in WebGuideHtmlParser.ExtractSubGuideLinks(html, cleanUrl, matchTerms).Take(6))
+            {
+                var subHtml = await FetchPublicWebGuideHtmlAsync(subUrl, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(subHtml))
+                    sections.AddRange(WebGuideHtmlParser.ExtractSections(subHtml, subUrl, uri.Host));
+            }
+        }
+
+        return sections.Count > 0 ? new ChecklistSourceBundle(sections, refs) : null;
     }
 
     private static string StripFragment(string? url)
