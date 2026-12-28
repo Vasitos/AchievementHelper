@@ -49,6 +49,8 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Logros separados.** Pestañas de faltantes, desbloqueados y todos, con progreso, rareza global, filtros y orden.
 - **Guías con fuentes.** Busca en las guías de Steam Community, en el idioma de la app y en inglés, y en webs públicas.
 - **Modo Mini.** Ventana compacta, siempre encima y con actualización cada 60 segundos.
+- **Overlay sobre el juego.** Ventana sin bordes, transparente y siempre encima, que puedes mover, redimensionar, ajustar en opacidad y poner en modo click-through (`Ctrl+Alt+O` para mostrar u ocultar, `Ctrl+Alt+P` para dejar pasar los clics en Windows). Si tienes varios juegos abiertos, sigue solo al que está en primer plano. En pantalla completa exclusiva el overlay no se ve: usa ventana sin bordes.
+- **Checklist de coleccionables (IA opcional).** Para logros de coleccionables, la IA crea una lista solo a partir de las fuentes de la guía (con enlace por ítem) para marcar lo que llevas y ver tu avance tanto en la ventana principal como en el overlay. Muestra el contador de Steam como pista cuando el juego lo publica.
 - **Organización.** Fija logros y márcalos como perdibles, multijugador o DLC.
 - **Comparación con amigos.** Muestra qué logros tiene cada uno y cuáles les faltan a ambos.
 - **Exportación a Markdown** de los logros pendientes, con sus guías y fuentes.

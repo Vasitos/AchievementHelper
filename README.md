@@ -49,6 +49,8 @@ tar xzf AchievementHelper-Linux-x64.tar.gz
 - **Sorted achievements.** Tabs for missing, unlocked and all, with progress, global rarity, filters and sorting.
 - **Guides with sources.** Searches Steam Community guides, in the app's language and in English, and public websites.
 - **Mini mode.** A compact window that can stay on top and refresh every 60 seconds.
+- **Game overlay.** A borderless, transparent, always-on-top window you can move, resize, adjust opacity on, and make click-through (`Ctrl+Alt+O` to toggle, `Ctrl+Alt+P` for click-through on Windows). It automatically follows the active game in the foreground when several games are open. The overlay does not appear over exclusive fullscreen games: use borderless windowed mode.
+- **Collectible checklists (optional AI).** For collectible achievements, the AI builds a checklist strictly from the guide's sources (with a link per item) so you can mark what you found and see your progress in both the main window and the overlay. Uses Steam's progress counter as a hint when available.
 - **Organization.** Pin achievements and tag them as missable, multiplayer or DLC.
 - **Friend comparison.** See which achievements each of you has and which ones you both need.
 - **Markdown export** of your missing achievements, with their guides and sources.
