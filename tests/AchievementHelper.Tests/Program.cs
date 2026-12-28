@@ -1729,6 +1729,33 @@ RunTest("OverlayWindow shows a notice and blocks click-through when a hotkey is 
     overlay.Shutdown();
 }));
 
+RunTest("Checklists persist per game and achievement and keep Done flags", () => InTempDirectory(dir =>
+{
+    var service = new SettingsService(dir);
+    var list = new CollectibleChecklist
+    {
+        AppId = 1145360,
+        AchievementApiName = "ALL_JOURNALS",
+        GeneratedAt = new DateTimeOffset(2026, 12, 27, 10, 0, 0, TimeSpan.Zero),
+        SteamCounter = 1,
+        SteamCounterTarget = 2,
+        Items =
+        [
+            new ChecklistItem { Name = "Diario 1", Hint = "En la entrada", SourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=1", Done = true },
+            new ChecklistItem { Name = "Diario 2", Hint = "En el sótano", SourceUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=1", Done = false }
+        ]
+    };
+
+    Assert(list.DoneCount == 1, $"Expected DoneCount 1, got {list.DoneCount}");
+    service.SaveChecklistAsync(list).GetAwaiter().GetResult();
+
+    var loaded = new SettingsService(dir).LoadChecklistsAsync().GetAwaiter().GetResult();
+    var key = SettingsService.BuildCacheKey(1145360, "ALL_JOURNALS");
+    Assert(loaded.TryGetValue(key, out var saved), "Checklist was not persisted");
+    Assert(saved.Items.Count == 2 && saved.Items[0].Done && !saved.Items[1].Done && saved.DoneCount == 1, "Checklist items or Done flags were lost");
+    Assert(saved.SteamCounter == 1 && saved.SteamCounterTarget == 2, "Steam counter fields were lost");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
