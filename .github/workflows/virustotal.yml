@@ -1,0 +1,41 @@
+name: VirusTotal
+
+# release.yml starts it after each release. Run it by hand to scan a version again.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version, such as 1.9.0
+        required: true
+
+permissions:
+  contents: write # writes the VirusTotal table into the release notes
+
+# Queue scans one at a time so two runs never share the 4 requests/min free quota.
+concurrency:
+  group: virustotal
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Scan downloads on VirusTotal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Upload assets to VirusTotal and update the release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:VIRUSTOTAL_API_KEY) {
+            '::notice::Nothing was scanned: the repository has no VIRUSTOTAL_API_KEY secret.'
+            exit 0
+          }
+          gh release download "v$env:VERSION" -D dist
+          if ($LASTEXITCODE -ne 0) { throw "Could not download release v$env:VERSION" }
+          ./scripts/virustotal.ps1 -Version $env:VERSION -Directory dist
