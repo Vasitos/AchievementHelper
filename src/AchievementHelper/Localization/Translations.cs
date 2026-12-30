@@ -401,6 +401,7 @@ public static class Translations
         ["Atajos guardados."] = ("Shortcuts saved.", "ショートカットを保存しました。"),
         ["Restablecer tamaño y posición"] = ("Reset size and position", "サイズと位置をリセット"),
         ["Restablecer overlay"] = ("Reset overlay", "オーバーレイをリセット"),
-        ["Devuelve el overlay y la checklist a su tamaño, opacidad y posición originales."] = ("Restores the overlay and checklist to their default size, opacity and position.", "オーバーレイとチェックリストのサイズ・不透明度・位置を初期状態に戻します。")
+        ["Devuelve el overlay y la checklist a su tamaño, opacidad y posición originales."] = ("Restores the overlay and checklist to their default size, opacity and position.", "オーバーレイとチェックリストのサイズ・不透明度・位置を初期状態に戻します。"),
+        ["Mostrar u ocultar los logros de DLC (los DLC que no tienes se ocultan automáticamente)"] = ("Show or hide DLC achievements (unowned DLCs are hidden automatically)", "DLC実績の表示を切り替える（未所有のDLCは自動で非表示になります）")
     };
 }

@@ -2594,6 +2594,191 @@ RunTest("StructuredChecklistExtractor extracts bulleted lists from dedicated gui
         $"Bulleted extraction failed: {items.Count}");
 });
 
+RunTest("LocalSteamLibraryService.ParseAppTicketIds reads owned game and DLC AppIDs from apptickets", () =>
+{
+    const string vdf = """
+    "UserLocalConfigStore"
+    {
+        "apptickets"
+        {
+            "668580"    "5000000004"
+            "2214821"   "3200000004"
+            "2214822"   "3200000004"
+        }
+        "Software"
+        {
+            "Valve"
+            {
+                "Steam"
+                {
+                    "apps"
+                    {
+                        "999999"
+                        {
+                            "Playtime" "120"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    """;
+    var ids = LocalSteamLibraryService.ParseAppTicketIds(vdf);
+    Assert(ids.Contains(668580) && ids.Contains(2214821) && ids.Contains(2214822), "Expected base game and DLC tickets");
+    Assert(!ids.Contains(999999), "Non-apptickets AppIDs must not be treated as ownership tickets");
+});
+
+RunTest("SteamApiParser.ParseAppDetailsDlcIds parses DLC AppIDs from Store appdetails JSON", () =>
+{
+    const string json = """
+    {
+      "668580": {
+        "success": true,
+        "data": {
+          "name": "Atomic Heart",
+          "dlc": [2214821, 2214822, 2214821, 2303120]
+        }
+      }
+    }
+    """;
+    var dlcs = SteamApiParser.ParseAppDetailsDlcIds(json, 668580);
+    Assert(dlcs.Count == 3 && dlcs[0] == 2214821 && dlcs[1] == 2214822 && dlcs[2] == 2303120,
+        $"Unexpected DLC list: {string.Join(",", dlcs)}");
+    Assert(SteamApiParser.ParseAppDetailsDlcIds("{}", 668580).Count == 0, "Missing app should return empty");
+    Assert(SteamApiParser.ParseAppDetailsDlcIds("not json", 668580).Count == 0, "Invalid JSON should return empty");
+});
+
+RunTest("DlcAchievementDetector resolves ownership and tags DLC achievements accurately", () =>
+{
+    var storeDlcs = new List<SteamDlcInfo>
+    {
+        new(2214820, "Atomic Heart - Midas Glove Skin"),
+        new(2214821, "Atomic Heart - Annihilation Instinct"),
+        new(2214822, "Atomic Heart - Trapped in Limbo"),
+        new(2214823, "Atomic Heart - Enchantment Under the Sea"),
+        new(2303120, "Atomic Heart - Original Soundtrack")
+    };
+
+    // Base game ticket present + only DLC1 & DLC2 owned -> DLC3 verified unowned.
+    var resolved = DlcAchievementDetector.ResolveOwnership(668580, storeDlcs, new HashSet<int> { 668580, 2214821, 2214822 });
+    Assert(resolved.First(d => d.AppId == 2214821).IsOwned == true, "DLC1 should be owned");
+    Assert(resolved.First(d => d.AppId == 2214822).IsOwned == true, "DLC2 should be owned");
+    Assert(resolved.First(d => d.AppId == 2214823).IsOwned == false, "DLC3 should be verified unowned");
+
+    // Without base game ticket, uncached DLC ownership stays unknown (null).
+    var unknown = DlcAchievementDetector.ResolveOwnership(668580, storeDlcs, new HashSet<int>());
+    Assert(unknown.All(d => d.IsOwned is null), "Without base ticket, ownership must be unknown");
+
+    var achievements = new List<AchievementItem>
+    {
+        new() { ApiName = "baseStory", DisplayName = "Base Story", Description = "Finish main campaign", IsUnlocked = false },
+        new() { ApiName = "easyWalk", DisplayName = "Don't Mess With the Major", Description = "Complete the Trapped in Limbo DLC without dying", IsUnlocked = false },
+        new() { ApiName = "FirstTalkDLC3", DisplayName = "First Talk", Description = "Talk to the NPC", IsUnlocked = false },
+        new() { ApiName = "EndOfDLC3", DisplayName = "Sea End", Description = "Beat the boss", IsUnlocked = true }
+    };
+
+    bool hasDlc = DlcAchievementDetector.ApplyDlcMetadata("Atomic Heart", resolved, achievements);
+    Assert(hasDlc, "Game with DLCs should report hasDlc = true");
+    Assert(!achievements[0].IsDlc && !achievements[0].IsUnownedDlc, "Base achievement must not be marked DLC");
+    Assert(achievements[1].IsDlc && achievements[1].IsDlcOwned == true && !achievements[1].IsUnownedDlc, "Owned Trapped in Limbo DLC achievement");
+    Assert(achievements[2].IsDlc && achievements[2].IsDlcOwned == false && achievements[2].IsUnownedDlc, "Unowned DLC3 locked achievement must be hidden");
+    Assert(achievements[3].IsDlc && !achievements[3].IsUnownedDlc, "Already-unlocked DLC achievement must never be hidden");
+});
+
+RunTest("MainViewModel hides unowned DLC achievements and toggles owned DLC achievements via ShowDlcAchievements", () => InTempDirectory(dir =>
+{
+    var steamRoot = Path.Combine(dir, "steam");
+    var configDir = Path.Combine(steamRoot, "userdata", "1", "config");
+    Directory.CreateDirectory(configDir);
+    // Base game 668580 + owned DLC 2214822 in apptickets; DLC 2214823 is NOT owned.
+    File.WriteAllText(Path.Combine(configDir, "localconfig.vdf"), """
+    "UserLocalConfigStore"
+    {
+        "apptickets"
+        {
+            "668580"    "5000000004"
+            "2214822"   "3200000004"
+        }
+    }
+    """);
+
+    var steam = new SteamService(new FakeSteam((url, _) =>
+    {
+        if (url.Contains("appdetails?appids=668580"))
+            return Task.FromResult("""{"668580":{"success":true,"data":{"name":"Atomic Heart","dlc":[2214822,2214823]}}}""");
+        if (url.Contains("appdetails?appids=409710"))
+            return Task.FromResult("""{"409710":{"success":true,"data":{"name":"BioShock Remastered"}}}""");
+        if (url.Contains("IStoreBrowseService/GetItems"))
+            return Task.FromResult("""{"response":{"store_items":[{"appid":2214822,"name":"Atomic Heart - Trapped in Limbo"},{"appid":2214823,"name":"Atomic Heart - Enchantment Under the Sea"}]}}""");
+        if (url.Contains("/stats/668580/"))
+            return Task.FromResult("""
+            <playerstats>
+              <achievements>
+                <achievement closed="0"><apiname>base_ach</apiname><name>Main Story</name><description>Finish the story</description></achievement>
+                <achievement closed="0"><apiname>limbo_ach</apiname><name>Limbo Runner</name><description>Complete Trapped in Limbo without dying</description></achievement>
+                <achievement closed="0"><apiname>sea_ach</apiname><name>Deep Dive</name><description>Complete Enchantment Under the Sea</description></achievement>
+              </achievements>
+            </playerstats>
+            """);
+        if (url.Contains("/stats/409710/"))
+            return Task.FromResult("""
+            <playerstats>
+              <achievements>
+                <achievement closed="0"><apiname>bio_1</apiname><name>Rapture</name><description>Arrive in Rapture</description></achievement>
+              </achievements>
+            </playerstats>
+            """);
+        return Task.FromResult("{}");
+    }));
+
+    var vm = new MainViewModel(
+        new SettingsService(dir, new BrokenProtector()),
+        steam,
+        new FixedSteamLocator(steamRoot),
+        new FakeDesktop());
+    vm.ResolvedSteamId64 = "76561197960265729"; // accountId = 1
+
+    var atomicHeart = new SteamGame { AppId = 668580, Name = "Atomic Heart" };
+    vm.SelectedGame = atomicHeart;
+    var deadline = DateTime.UtcNow.AddSeconds(5);
+    while ((vm.IsBusyAchievements || vm.TotalCount == 0) && DateTime.UtcNow < deadline)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(15);
+    }
+    Dispatcher.UIThread.RunJobs();
+
+    Assert(vm.SelectedGameHasDlc, "Atomic Heart should show the DLC filter checkbox");
+    Assert(vm.TotalCount == 2 && vm.MissingCount == 2, $"Unowned DLC3 should be excluded from counts, got total={vm.TotalCount}");
+    Assert(vm.DisplayedAchievements.Select(a => a.ApiName).SequenceEqual(["base_ach", "limbo_ach"]) ||
+           vm.DisplayedAchievements.Select(a => a.ApiName).SequenceEqual(["limbo_ach", "base_ach"]),
+        $"Expected base + owned DLC only, got: {string.Join(",", vm.DisplayedAchievements.Select(a => a.ApiName))}");
+    Assert(vm.OverlayPendingAchievements.Count == 2, "Overlay pending must also exclude unowned DLC");
+
+    // Unchecking DLC hides owned DLC achievements too.
+    vm.ShowDlcAchievements = false;
+    Assert(vm.HasActiveFilters, "Hiding DLCs should count as an active filter");
+    Assert(vm.DisplayedAchievements.Count == 1 && vm.DisplayedAchievements[0].ApiName == "base_ach",
+        "Unchecking DLC must hide owned DLC achievements");
+    Assert(vm.OverlayPendingAchievements.Count == 1 && vm.OverlayPendingAchievements[0].ApiName == "base_ach",
+        "Unchecking DLC must hide owned DLC achievements in overlay too");
+
+    // Clear filters restores ShowDlcAchievements = true.
+    vm.ClearAchievementFiltersCommand.Execute(null);
+    Assert(vm.ShowDlcAchievements && vm.DisplayedAchievements.Count == 2, "Clear filters must restore DLC achievements");
+
+    // Switching to a game without DLC hides the DLC checkbox.
+    vm.SelectedGame = new SteamGame { AppId = 409710, Name = "BioShock Remastered" };
+    deadline = DateTime.UtcNow.AddSeconds(5);
+    while ((vm.IsBusyAchievements || vm.TotalCount == 0) && DateTime.UtcNow < deadline)
+    {
+        Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(15);
+    }
+    Dispatcher.UIThread.RunJobs();
+    Assert(!vm.SelectedGameHasDlc, "Game without DLC must hide the DLC filter checkbox");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -11,6 +12,7 @@ namespace AchievementHelper.Services;
 /// </summary>
 public sealed class SteamService
 {
+    private readonly ConcurrentDictionary<int, IReadOnlyList<SteamDlcInfo>> _dlcCache = new();
     public HttpClient Http { get; }
 
     /// <param name="handler">Replaces the connection in tests.</param>
@@ -110,15 +112,16 @@ public sealed class SteamService
     }
 
     /// <summary>Names of the games that are in the store. Needs no API key. Games without an answer are left out.</summary>
-    public async Task<Dictionary<int, string>> GetStoreNamesAsync(IEnumerable<int> appIds, CancellationToken ct = default)
+    public async Task<Dictionary<int, string>> GetStoreNamesAsync(IEnumerable<int> appIds, CancellationToken ct = default, string? language = null)
     {
         var names = new Dictionary<int, string>();
+        var lang = string.IsNullOrWhiteSpace(language) ? L.SteamLanguage : language;
         foreach (var chunk in appIds.Chunk(100)) // Keeps the URL short enough for Steam.
         {
             var request = JsonSerializer.Serialize(new
             {
                 ids = chunk.Select(appid => new { appid }),
-                context = new { language = L.SteamLanguage, country_code = "US" },
+                context = new { language = lang, country_code = "US" },
                 data_request = new { }
             });
             var json = await TryGetStringAsync($"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json={Uri.EscapeDataString(request)}", ct).ConfigureAwait(false);
@@ -127,6 +130,35 @@ public sealed class SteamService
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// Lists the DLCs registered in the Steam Store for a game (no API key required).
+    /// Results are cached in memory per AppID for the current session.
+    /// </summary>
+    public async Task<IReadOnlyList<SteamDlcInfo>> GetGameDlcsAsync(int appId, CancellationToken ct = default)
+    {
+        if (appId <= 0)
+            return [];
+        if (_dlcCache.TryGetValue(appId, out var cached))
+            return cached;
+
+        var detailsJson = await TryGetStringAsync($"https://store.steampowered.com/api/appdetails?appids={appId}&l=english", ct).ConfigureAwait(false);
+        var dlcIds = SteamApiParser.ParseAppDetailsDlcIds(detailsJson, appId);
+        if (dlcIds.Count == 0)
+        {
+            // Only cache when Steam actually returned a valid JSON payload (not a transient network failure).
+            if (!string.IsNullOrWhiteSpace(detailsJson))
+                _dlcCache[appId] = [];
+            return [];
+        }
+
+        var names = await GetStoreNamesAsync(dlcIds, ct, language: "english").ConfigureAwait(false);
+        var dlcs = dlcIds
+            .Select(id => new SteamDlcInfo(id, names.TryGetValue(id, out var name) ? name : $"DLC #{id}"))
+            .ToList();
+        _dlcCache[appId] = dlcs;
+        return dlcs;
     }
 
     public async Task<List<SteamGame>> SearchSteamStoreGamesAsync(string query, CancellationToken ct = default)
