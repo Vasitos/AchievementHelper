@@ -337,12 +337,13 @@
                             <Grid Container.Name="achievements" Container.Sizing="Width">
                                 <Grid RowDefinitions="Auto,Auto,*">
 
-                                    <!-- Separated Tabs: Missing / Unlocked / All -->
+                                    <!-- Separated Tabs: Missing / Unlocked / All / Notes -->
                                     <Grid Margin="0,0,0,12" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="11*" MaxWidth="124" />
                                             <ColumnDefinition Width="14*" MaxWidth="170" />
                                             <ColumnDefinition Width="10*" MaxWidth="104" />
+                                            <ColumnDefinition Width="9*" MaxWidth="96" />
                                         </Grid.ColumnDefinitions>
                                         <RadioButton Grid.Column="0" GroupName="AchTabs"
                                                      IsChecked="{Binding IsMissingTabSelected, Mode=OneWay}"
@@ -361,10 +362,16 @@
                                                      Theme="{StaticResource TabButtonTheme}"
                                                      Foreground="{StaticResource AccentBrush}" Content="{Binding AllTabHeader}"
                                                      Command="{Binding SelectTabCommand}" CommandParameter="All" />
+
+                                        <RadioButton Grid.Column="3" GroupName="AchTabs"
+                                                     IsChecked="{Binding IsNotesTabSelected, Mode=OneWay}"
+                                                     Theme="{StaticResource TabButtonTheme}"
+                                                     Content="{l:T 'Notas'}"
+                                                     Command="{Binding SelectTabCommand}" CommandParameter="Notes" />
                                     </Grid>
 
                                     <!-- Filter, Sort & Collapsible Friend Compare Bar -->
-                                    <StackPanel Grid.Row="1" Margin="0,0,0,10" Spacing="8">
+                                    <StackPanel Grid.Row="1" Margin="0,0,0,10" Spacing="8" IsVisible="{Binding !IsNotesTabSelected}">
                                         <Grid Classes="filters" ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
                                             <TextBox Text="{Binding AchievementFilterText}"
                                                      AutomationProperties.Name="{l:T 'Filtrar logros'}"
@@ -424,8 +431,46 @@
                                                    IsVisible="{Binding HasFriendComparison}" />
                                     </StackPanel>
 
+                                    <!-- Per-game Notepad (Notas tab) -->
+                                    <Border Grid.Row="1" Grid.RowSpan="2" Classes="card" Padding="14" IsVisible="{Binding IsNotesTabSelected}">
+                                        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
+                                            <DockPanel HorizontalSpacing="8">
+                                                <ToggleButton DockPanel.Dock="Right" Content="{l:T 'Vista previa'}"
+                                                              Theme="{StaticResource SegmentedToggleTheme}"
+                                                              IsChecked="{Binding IsGameNotePreviewMode, Mode=TwoWay}" />
+                                                <WrapPanel ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
+                                                    <Button Classes="small" Content="{l:T '• Viñeta'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="bullet" />
+                                                    <Button Classes="small" Content="{l:T '1. Numeración'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="number" />
+                                                    <Button Classes="small" Content="{l:T '[ ] Casilla'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="checkbox" />
+                                                    <Button Classes="small" Content="{l:T '## Título'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="heading" />
+                                                    <Button Classes="small" Content="{l:T 'Código'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="code" />
+                                                </WrapPanel>
+                                            </DockPanel>
+
+                                            <TextBox Grid.Row="1" Text="{Binding CurrentGameNote, Mode=TwoWay}"
+                                                     IsVisible="{Binding !IsGameNotePreviewMode}"
+                                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                                                     AutomationProperties.Name="{l:T 'Notas del juego'}"
+                                                     PlaceholderText="{l:T 'Anota códigos, ideas, planes o pasos para este juego...'}" />
+                                            <ScrollViewer Grid.Row="1" IsVisible="{Binding IsGameNotePreviewMode}" VerticalScrollBarVisibility="Auto">
+                                                <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding CurrentGameNote}" TextWrapping="Wrap" />
+                                            </ScrollViewer>
+
+                                            <DockPanel Grid.Row="2">
+                                                <TextBlock DockPanel.Dock="Right" Classes="caption accent" Text="{Binding GameNoteStatus}"
+                                                           IsVisible="{Binding !!GameNoteStatus.Length}" />
+                                                <TextBlock Classes="caption" Text="{l:T 'Tus notas se guardan automáticamente para este juego y se sincronizan con el overlay.'}" TextWrapping="Wrap" />
+                                            </DockPanel>
+                                        </Grid>
+                                    </Border>
+
                                     <!-- Achievements List -->
-                                    <Grid Grid.Row="2">
+                                    <Grid Grid.Row="2" IsVisible="{Binding !IsNotesTabSelected}">
                                         <ListBox AutomationProperties.Name="{l:T 'Logros'}"
                                                  ItemContainerTheme="{StaticResource DarkListBoxItemTheme}"
                                                  ItemsSource="{Binding DisplayedAchievements}"

@@ -15,7 +15,8 @@ public enum AchievementFilterTab
 {
     Missing,
     Unlocked,
-    All
+    All,
+    Notes
 }
 
 /// <summary>
@@ -115,6 +116,7 @@ public sealed partial class MainViewModel : ObservableObject
         DetectedAccounts = LocalSteamLibraryService.GetAccounts(steamLocator);
         _guideService = new AchievementGuideService(_steamService, _settingsService);
         InitializeChecklist(checklistGenerator);
+        InitializeGameNotes();
         _updateChecker = new UpdateCheckerService(_steamService.Http);
         _autoRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         _autoRefreshTimer.Tick += async (_, _) =>
@@ -697,6 +699,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (SetProperty(ref _selectedGame, value))
             {
                 RefreshChecklistState();
+                RefreshGameNoteState();
                 OnPropertyChanged(nameof(HasSelectedGame));
                 OnPropertyChanged(nameof(ListedGame));
                 LaunchGameCommand.RaiseCanExecuteChanged();
@@ -777,6 +780,7 @@ public sealed partial class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsMissingTabSelected));
                 OnPropertyChanged(nameof(IsUnlockedTabSelected));
                 OnPropertyChanged(nameof(IsAllTabSelected));
+                OnPropertyChanged(nameof(IsNotesTabSelected));
                 ApplyAchievementFilterAndSort();
             }
         }
@@ -785,6 +789,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsMissingTabSelected => SelectedTab == AchievementFilterTab.Missing;
     public bool IsUnlockedTabSelected => SelectedTab == AchievementFilterTab.Unlocked;
     public bool IsAllTabSelected => SelectedTab == AchievementFilterTab.All;
+    public bool IsNotesTabSelected => SelectedTab == AchievementFilterTab.Notes;
 
     public string AchievementFilterText
     {
@@ -905,6 +910,7 @@ public sealed partial class MainViewModel : ObservableObject
         LanguageIndex = Array.IndexOf(LanguageCodes, settings.Language);
         LoadOverlaySettings(settings);
         await LoadChecklistsAsync();
+        await LoadGameNotesAsync();
         _areSettingsLoaded = true;
         _ = CheckForUpdatesAsync();
 
@@ -1636,12 +1642,14 @@ public sealed partial class MainViewModel : ObservableObject
         _userLibraryGames.Clear();
         _allAchievements.Clear();
         _checklists.Clear();
+        _gameNotes.Clear();
         DisplayedGames.Clear();
         OnPropertyChanged(nameof(ShelfGames));
         DisplayedAchievements.Clear();
         SelectedGame = null;
         SelectedAchievement = null;
         RefreshChecklistState();
+        RefreshGameNoteState();
         ResetOverlayToDefaults();
         ErrorMessage = null;
         FriendProfileInput = string.Empty;

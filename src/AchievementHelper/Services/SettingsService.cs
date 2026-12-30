@@ -25,6 +25,7 @@ public sealed class SettingsService
     private readonly string _libraryCachePath;
     private readonly string _notesPath;
     private readonly string _checklistsPath;
+    private readonly string _gameNotesPath;
     private readonly ISecretProtector _secrets;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
 
@@ -43,6 +44,7 @@ public sealed class SettingsService
         _libraryCachePath = Path.Combine(_baseDir, "library_cache.json");
         _notesPath = Path.Combine(_baseDir, "achievement_notes.json");
         _checklistsPath = Path.Combine(_baseDir, "checklists.json");
+        _gameNotesPath = Path.Combine(_baseDir, "game_notes.json");
     }
 
     /// <summary>Only the language, which is needed before the first window opens.</summary>
@@ -133,6 +135,7 @@ public sealed class SettingsService
                 OverlayLocked = settings.OverlayLocked,
                 OverlayFolded = settings.OverlayFolded,
                 FollowActiveGame = settings.FollowActiveGame,
+                AutoOpenOverlayOnGameStart = settings.AutoOpenOverlayOnGameStart,
                 ShowBorderlessOverlayHint = settings.ShowBorderlessOverlayHint,
                 EnableOverlayHotkeys = settings.EnableOverlayHotkeys,
                 ToggleOverlayHotkey = settings.ToggleOverlayHotkey,
@@ -237,6 +240,19 @@ public sealed class SettingsService
             checklists[BuildCacheKey(list.AppId, list.AchievementApiName)] = list;
         }, ct);
 
+    public Task<Dictionary<string, string>> LoadGameNotesAsync(CancellationToken ct = default) =>
+        LoadEntriesAsync<string>(_gameNotesPath, ct);
+
+    public Task SaveGameNoteAsync(int appId, string content, CancellationToken ct = default) =>
+        UpdateEntriesAsync<string>(_gameNotesPath, notes =>
+        {
+            var key = appId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (string.IsNullOrWhiteSpace(content))
+                notes.Remove(key);
+            else
+                notes[key] = content;
+        }, ct);
+
     private async Task<Dictionary<string, T>> LoadEntriesAsync<T>(string path, CancellationToken ct)
     {
         await _ioLock.WaitAsync(ct).ConfigureAwait(false);
@@ -309,7 +325,7 @@ public sealed class SettingsService
         {
             if (!Directory.Exists(_baseDir))
                 return;
-            foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath, _checklistsPath })
+            foreach (var path in new[] { _settingsPath, _guidesCachePath, _libraryCachePath, _notesPath, _checklistsPath, _gameNotesPath })
             {
                 foreach (var suffix in new[] { string.Empty, TemporarySuffix, BackupSuffix })
                     File.Delete(path + suffix);

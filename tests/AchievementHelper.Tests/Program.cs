@@ -2594,6 +2594,75 @@ RunTest("StructuredChecklistExtractor extracts bulleted lists from dedicated gui
         $"Bulleted extraction failed: {items.Count}");
 });
 
+RunTest("GameLaunchWatcher triggers once per newly launched game and ignores already running ones", () =>
+{
+    var watcher = new GameLaunchWatcher();
+    Assert(watcher.Update([]) is null, "Empty list must return null");
+    Assert(watcher.Update([668580]) == 668580, "First launch must return AppId");
+    Assert(watcher.Update([668580]) is null, "Still running game must not re-trigger");
+    Assert(watcher.Update([668580, 1123770]) == 1123770, "Second newly launched game must trigger");
+    Assert(watcher.Update([]) is null, "Closing all games must return null");
+    Assert(watcher.Update([668580]) == 668580, "Relaunching after closing must trigger again");
+});
+
+RunTest("MainViewModel.OnGameLaunched selects game and opens overlay only when AutoOpenOverlayOnGameStart is enabled", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    viewModel.DisplayedGames.Add(new SteamGame { AppId = 1123770, Name = "Curse of the Dead Gods" });
+
+    viewModel.AutoOpenOverlayOnGameStart = false;
+    viewModel.OnGameLaunched(1123770);
+    Assert(!viewModel.IsOverlayVisible && viewModel.SelectedGame is null, "Must not auto-open when disabled");
+
+    viewModel.AutoOpenOverlayOnGameStart = true;
+    viewModel.OnGameLaunched(1123770);
+    Assert(viewModel.IsOverlayVisible && viewModel.SelectedGame?.AppId == 1123770, "Did not auto-open overlay and select game");
+}));
+
+RunTest("Per-game notepad formats bullets/numbering, syncs with overlay, and persists per game", () => InTempDirectory(dir =>
+{
+    var settingsService = new SettingsService(dir, new LinuxSecretProtector(new FakeKeyring(), Path.Combine(dir, "secret.key")));
+    var viewModel = new MainViewModel(settingsService, new SteamService(), new LinuxSteamLocator(dir, dir), new FakeDesktop());
+    var game1 = new SteamGame { AppId = 668580, Name = "Atomic Heart" };
+    var game2 = new SteamGame { AppId = 1123770, Name = "Curse of the Dead Gods" };
+    viewModel.DisplayedGames.Add(game1);
+    viewModel.DisplayedGames.Add(game2);
+    viewModel.SelectedGame = game1;
+
+    viewModel.InsertNoteFormatCommand.Execute("heading");
+    viewModel.CurrentGameNote += "Códigos";
+    viewModel.InsertNoteFormatCommand.Execute("number");
+    viewModel.CurrentGameNote += "Puerta 451";
+    viewModel.InsertNoteFormatCommand.Execute("number");
+    viewModel.CurrentGameNote += "Bóveda 0451";
+    viewModel.InsertNoteFormatCommand.Execute("checkbox");
+    viewModel.CurrentGameNote += "Hablar con el cadáver";
+
+    Assert(viewModel.CurrentGameNote.Contains("## Códigos") && viewModel.CurrentGameNote.Contains("1. Puerta 451") && viewModel.CurrentGameNote.Contains("2. Bóveda 0451") && viewModel.CurrentGameNote.Contains("- [ ] Hablar"),
+        $"Unexpected note text: {viewModel.CurrentGameNote}");
+
+    // Wait for debounced save to finish
+    var deadline = DateTime.UtcNow.AddSeconds(2);
+    while (DateTime.UtcNow < deadline)
+    {
+        var saved = settingsService.LoadGameNotesAsync().GetAwaiter().GetResult();
+        if (saved.TryGetValue("668580", out var text) && text.Contains("2. Bóveda 0451"))
+            break;
+        Thread.Sleep(25);
+    }
+
+    // Switching to another game shows its own empty note, switching back restores game1's note
+    viewModel.SelectedGame = game2;
+    Assert(string.IsNullOrEmpty(viewModel.CurrentGameNote), "Game 2 should have its own empty note");
+    viewModel.SelectedGame = game1;
+    Assert(viewModel.CurrentGameNote.Contains("2. Bóveda 0451"), "Game 1 note was not restored");
+
+    // Overlay mode "Notas" works cleanly
+    viewModel.SetOverlayModeCommand.Execute(MainViewModel.OverlayModeNotes);
+    Assert(viewModel.IsOverlayModeNotes, "Overlay Notes mode did not activate");
+}));
+
 Console.WriteLine($"Resumen: {passed} pruebas pasaron, {failed} fallaron.");
 return failed == 0 ? 0 : 1;
 
