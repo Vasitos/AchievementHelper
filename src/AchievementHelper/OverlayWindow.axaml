@@ -119,46 +119,82 @@
                                        Text="{l:T 'Ningún logro anclado: ancla uno desde la ventana principal.'}" />
                         </StackPanel>
 
-                        <!-- Missing achievements (Steam Dark card aesthetic adapted for overlay) -->
+                        <!-- Missing achievements (uniform full-width Steam list cards) -->
                         <StackPanel Spacing="6" IsVisible="{Binding IsOverlayModePending}">
                             <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoOverlayPending}"
                                        Text="{l:T 'No te falta ningún logro en este juego.'}" />
-                            <ItemsControl ItemsSource="{Binding OverlayPendingAchievements}">
+                            <ItemsControl ItemsSource="{Binding OverlayPendingAchievements}" HorizontalAlignment="Stretch">
+                                <ItemsControl.Styles>
+                                    <Style Selector="Button.pending-card">
+                                        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                        <Setter Property="BorderThickness" Value="1" />
+                                        <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
+                                        <Setter Property="Padding" Value="10,8" />
+                                        <Setter Property="MinHeight" Value="68" />
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Template">
+                                            <ControlTemplate>
+                                                <Border Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                                        Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                      HorizontalAlignment="Stretch"
+                                                                      VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter>
+                                    </Style>
+                                    <Style Selector="Button.pending-card:pointerover">
+                                        <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    </Style>
+                                </ItemsControl.Styles>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="m:AchievementItem">
-                                        <Button Theme="{StaticResource LinkButtonTheme}" Padding="0" Margin="0,0,0,6"
-                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        <Button Classes="pending-card"
                                                 Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectOverlayAchievementCommand}"
                                                 CommandParameter="{Binding}">
-                                            <Border Classes="card" Padding="8,7" HorizontalAlignment="Stretch">
-                                                <Grid ColumnDefinitions="36,*" ColumnSpacing="9">
-                                                    <Border Classes="picture" Classes.rare="{Binding IsRare}" Width="36" Height="36" VerticalAlignment="Top">
-                                                        <Image ctrl:RemoteImage.Url="{Binding EffectiveIconUrl}" Stretch="UniformToFill" />
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                            <Grid ColumnDefinitions="42,*" ColumnSpacing="10">
+                                                <Border Classes="picture" Classes.rare="{Binding IsRare}" Width="42" Height="42" VerticalAlignment="Center">
+                                                    <Image ctrl:RemoteImage.Url="{Binding EffectiveIconUrl}" Stretch="UniformToFill" />
+                                                </Border>
+                                                <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="3" VerticalAlignment="Center">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                         <DockPanel HorizontalSpacing="4">
                                                             <ctrl:Icon DockPanel.Dock="Left" Data="{StaticResource IconPin}"
                                                                        Foreground="{StaticResource AccentBrush}" Width="12" Height="12"
                                                                        IsVisible="{Binding IsPinned}" />
-                                                            <TextBlock Classes="label" Text="{Binding DisplayName}" TextWrapping="Wrap" />
+                                                            <TextBlock Classes="label" Text="{Binding DisplayName}"
+                                                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
                                                         </DockPanel>
-                                                        <WrapPanel ItemSpacing="5" LineSpacing="3">
-                                                            <Border Classes="badge rare" IsVisible="{Binding IsRare}">
-                                                                <TextBlock Text="{l:T 'Raro'}" />
-                                                            </Border>
-                                                            <Border Classes="badge hidden" IsVisible="{Binding IsHidden}">
-                                                                <TextBlock Text="{l:T 'Oculto'}" />
-                                                            </Border>
-                                                            <Border Classes="badge guide" IsVisible="{Binding HasGuide}">
-                                                                <TextBlock Text="{l:T 'Guía'}" />
-                                                            </Border>
-                                                            <TextBlock Classes="caption" Text="{Binding RarityLabel}" VerticalAlignment="Center" />
-                                                        </WrapPanel>
-                                                        <TextBlock Classes="soft" Text="{Binding EffectiveDescription}"
-                                                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                                    </StackPanel>
+                                                        <TextBlock Grid.Column="1" Classes="caption" Text="{Binding RarityLabel}"
+                                                                   VerticalAlignment="Center" />
+                                                    </Grid>
+                                                    <WrapPanel Grid.Row="1" ItemSpacing="5" LineSpacing="3">
+                                                        <Border Classes="badge rare" IsVisible="{Binding IsRare}">
+                                                            <TextBlock Text="{l:T 'Raro'}" />
+                                                        </Border>
+                                                        <Border Classes="badge hidden" IsVisible="{Binding IsHidden}">
+                                                            <TextBlock Text="{l:T 'Oculto'}" />
+                                                        </Border>
+                                                        <Border Classes="badge tag" IsVisible="{Binding ShowDlcBadge}" ToolTip.Tip="{Binding DlcName}">
+                                                            <TextBlock Text="{l:T 'DLC'}" />
+                                                        </Border>
+                                                        <Border Classes="badge guide" IsVisible="{Binding HasGuide}">
+                                                            <TextBlock Text="{l:T 'Guía'}" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                    <TextBlock Grid.Row="2" Classes="soft" Text="{Binding EffectiveDescription}"
+                                                               TextTrimming="CharacterEllipsis" MaxLines="1" />
                                                 </Grid>
-                                            </Border>
+                                            </Grid>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
