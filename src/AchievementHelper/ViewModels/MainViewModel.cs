@@ -843,7 +843,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (SetProperty(ref _showDlcAchievements, value))
             {
                 OnPropertyChanged(nameof(HasActiveFilters));
-                NotifyOverlayChanged();
+                NotifyAchievementSummaryChanged();
                 ApplyAchievementFilterAndSort();
             }
         }
@@ -880,11 +880,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasSelectedAchievement => SelectedAchievement is not null;
 
-    private IEnumerable<AchievementItem> OwnedScopeAchievements => _allAchievements.Where(a => !a.IsUnownedDlc);
+    private IEnumerable<AchievementItem> VisibleScopeAchievements =>
+        _allAchievements.Where(a => !a.IsUnownedDlc && (ShowDlcAchievements || !a.IsDlc));
 
-    public int TotalCount => OwnedScopeAchievements.Count();
-    public int UnlockedCount => OwnedScopeAchievements.Count(a => a.IsUnlocked);
-    public int MissingCount => OwnedScopeAchievements.Count(a => !a.IsUnlocked);
+    public int TotalCount => VisibleScopeAchievements.Count();
+    public int UnlockedCount => VisibleScopeAchievements.Count(a => a.IsUnlocked);
+    public int MissingCount => VisibleScopeAchievements.Count(a => !a.IsUnlocked);
     public double CompletionPercent => TotalCount == 0 ? 0.0 : (UnlockedCount * 100.0 / TotalCount);
 
     public string MissingTabHeader => L.T("Faltantes ({0})", MissingCount);
@@ -1330,7 +1331,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void ApplyAchievementFilterAndSort()
     {
-        IEnumerable<AchievementItem> query = OwnedScopeAchievements;
+        IEnumerable<AchievementItem> query = VisibleScopeAchievements;
 
         query = SelectedTab switch
         {
@@ -1341,9 +1342,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (OnlyHiddenFilter)
             query = query.Where(a => a.IsHidden);
-
-        if (!ShowDlcAchievements)
-            query = query.Where(a => !a.IsDlc);
 
         query = SelectedTagFilter switch
         {
@@ -1436,7 +1434,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (SelectedGame is null)
             return;
 
-        var missing = OwnedScopeAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
+        var missing = VisibleScopeAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
         if (missing.Count == 0)
         {
             StatusMessage = L.T("Todos los logros faltantes ya tienen su guía cargada.");
@@ -1497,7 +1495,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (SelectedGame is null)
             return;
 
-        var missing = OwnedScopeAchievements.Where(a => !a.IsUnlocked).ToList();
+        var missing = VisibleScopeAchievements.Where(a => !a.IsUnlocked).ToList();
         if (missing.Count == 0)
             return;
 

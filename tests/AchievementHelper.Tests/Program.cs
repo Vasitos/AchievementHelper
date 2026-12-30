@@ -2717,6 +2717,45 @@ RunTest("SteamApiParser.ParseAppDetailsDlcIds parses DLC AppIDs from Store appde
     Assert(SteamApiParser.ParseAppDetailsDlcIds("not json", 668580).Count == 0, "Invalid JSON should return empty");
 });
 
+RunTest("SteamApiParser.ParseSteamHuntersDlcGroupsJson maps exact DLC ApiNames and ignores free updates", () =>
+{
+    const string json = """
+    {
+      "groupBy": "dlcandupdate",
+      "groups": [
+        {
+          "dlcAppId": 2879370,
+          "dlcAppName": "Blasphemous 2 - Mea Culpa",
+          "achievementApiNames": ["AC101", "AC104", "AC105", "AC109"]
+        },
+        {
+          "name": "The Third Sin",
+          "achievementApiNames": ["AC201", "AC205"]
+        }
+      ]
+    }
+    """;
+    var groups = SteamApiParser.ParseSteamHuntersDlcGroupsJson(json);
+    Assert(groups.Count == 1 && groups[0].AppId == 2879370 && groups[0].Name == "Blasphemous 2 - Mea Culpa",
+        $"Expected only paid DLC group, got {groups.Count}");
+    Assert(groups[0].AchievementApiNames is { Count: 4 } names && names.Contains("AC105"),
+        "Expected exact DLC achievement API names");
+
+    // Authoritative map tags opaque achievements like AC104 ("Post-Mortem") and leaves free update AC205 untouched.
+    var resolved = DlcAchievementDetector.ResolveOwnership(2114740, groups, new HashSet<int> { 2114740, 2879370 });
+    var achs = new List<AchievementItem>
+    {
+        new() { ApiName = "AC104", DisplayName = "Post-Mortem", Description = "Unlock Ending C.", IsUnlocked = true },
+        new() { ApiName = "AC105", DisplayName = "Dedicated Explorer", Description = "Reveal the entire map.", IsUnlocked = true },
+        new() { ApiName = "AC205", DisplayName = "Unbreakable Bond", Description = "Unleash the full power of a servant.", IsUnlocked = true }
+    };
+    bool hasDlc = DlcAchievementDetector.ApplyDlcMetadata("Blasphemous 2", resolved, achs);
+    Assert(hasDlc, "Blasphemous 2 with Mea Culpa achievements should report hasDlc = true");
+    Assert(achs[0].IsDlc && achs[0].DlcName == "Mea Culpa", "AC104 must be detected as Mea Culpa DLC");
+    Assert(achs[1].IsDlc && achs[1].DlcName == "Mea Culpa", "AC105 must be detected as Mea Culpa DLC");
+    Assert(!achs[2].IsDlc, "Free update AC205 must not be marked as DLC");
+});
+
 RunTest("DlcAchievementDetector resolves ownership and tags DLC achievements accurately", () =>
 {
     var storeDlcs = new List<SteamDlcInfo>
@@ -2824,17 +2863,20 @@ RunTest("MainViewModel hides unowned DLC achievements and toggles owned DLC achi
         $"Expected base + owned DLC only, got: {string.Join(",", vm.DisplayedAchievements.Select(a => a.ApiName))}");
     Assert(vm.OverlayPendingAchievements.Count == 2, "Overlay pending must also exclude unowned DLC");
 
-    // Unchecking DLC hides owned DLC achievements too.
+    // Unchecking DLC hides owned DLC achievements AND updates Missing/Unlocked/All counts.
     vm.ShowDlcAchievements = false;
     Assert(vm.HasActiveFilters, "Hiding DLCs should count as an active filter");
+    Assert(vm.TotalCount == 1 && vm.MissingCount == 1 && vm.UnlockedCount == 0,
+        $"Counts must exclude DLC when unchecked, got total={vm.TotalCount}, missing={vm.MissingCount}");
     Assert(vm.DisplayedAchievements.Count == 1 && vm.DisplayedAchievements[0].ApiName == "base_ach",
         "Unchecking DLC must hide owned DLC achievements");
     Assert(vm.OverlayPendingAchievements.Count == 1 && vm.OverlayPendingAchievements[0].ApiName == "base_ach",
         "Unchecking DLC must hide owned DLC achievements in overlay too");
 
-    // Clear filters restores ShowDlcAchievements = true.
+    // Clear filters restores ShowDlcAchievements = true and restores counts.
     vm.ClearAchievementFiltersCommand.Execute(null);
-    Assert(vm.ShowDlcAchievements && vm.DisplayedAchievements.Count == 2, "Clear filters must restore DLC achievements");
+    Assert(vm.ShowDlcAchievements && vm.TotalCount == 2 && vm.MissingCount == 2 && vm.DisplayedAchievements.Count == 2,
+        "Clear filters must restore DLC achievements and counts");
 
     // Switching to a game without DLC hides the DLC checkbox.
     vm.SelectedGame = new SteamGame { AppId = 409710, Name = "BioShock Remastered" };

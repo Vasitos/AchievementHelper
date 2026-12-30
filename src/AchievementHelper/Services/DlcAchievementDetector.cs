@@ -67,7 +67,7 @@ public static partial class DlcAchievementDetector
 
     /// <summary>
     /// Annotates each achievement with <see cref="AchievementItem.IsDlc"/>, <see cref="AchievementItem.DlcName"/>,
-    /// and <see cref="AchievementItem.IsDlcOwned"/>. Returns <c>true</c> if the game has DLCs or any DLC achievement.
+    /// and <see cref="AchievementItem.IsDlcOwned"/>. Returns <c>true</c> if there is at least one visible DLC achievement to toggle.
     /// </summary>
     public static bool ApplyDlcMetadata(
         string gameName,
@@ -79,6 +79,17 @@ public static partial class DlcAchievementDetector
             .Select(d => new DlcEntry(d, ExtractShortDlcName(gameName, d.Name), IsContentDlc(d.Name)))
             .ToList();
 
+        // Authoritative exact ApiName -> DLC map (from SteamHunters GetAchievementGroups).
+        var exactMap = new Dictionary<string, DlcEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (entry.Info.AchievementApiNames is not { Count: > 0 } apiNames)
+                continue;
+            foreach (var apiName in apiNames)
+                exactMap.TryAdd(apiName, entry);
+        }
+
+        bool hasAuthoritativeMap = exactMap.Count > 0;
         var contentEntries = entries.Where(e => e.IsContent).ToList();
         var matchableEntries = (contentEntries.Count > 0 ? contentEntries : entries)
             .Select(e => (Entry: e, NormalizedTitle: NormalizeText(e.ShortName)))
@@ -99,7 +110,10 @@ public static partial class DlcAchievementDetector
 
         foreach (var item in achievements)
         {
-            var matched = MatchSpecificDlc(item, matchableEntries, contentEntries.Count > 0 ? contentEntries : entries);
+            DlcEntry? matched = exactMap.TryGetValue(item.ApiName, out var exact)
+                ? exact
+                : (hasAuthoritativeMap ? null : MatchSpecificDlc(item, matchableEntries, contentEntries.Count > 0 ? contentEntries : entries));
+
             if (matched is not null)
             {
                 item.IsDlc = true;
@@ -110,7 +124,8 @@ public static partial class DlcAchievementDetector
                 continue;
             }
 
-            if (IsGenericDlcAchievement(item))
+            bool isManualDlc = string.Equals(item.UserTag, "DLC", StringComparison.OrdinalIgnoreCase);
+            if (isManualDlc || (!hasAuthoritativeMap && IsGenericDlcAchievement(item)))
             {
                 item.IsDlc = true;
                 item.DlcName = "DLC";
@@ -125,7 +140,7 @@ public static partial class DlcAchievementDetector
             item.IsDlcOwned = null;
         }
 
-        return dlcs.Count > 0 || achievements.Any(a => a.IsDlc);
+        return achievements.Any(a => a.IsDlc && !a.IsUnownedDlc);
     }
 
     internal static string ExtractShortDlcName(string gameName, string dlcFullName)

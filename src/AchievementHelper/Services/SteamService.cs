@@ -133,7 +133,9 @@ public sealed class SteamService
     }
 
     /// <summary>
-    /// Lists the DLCs registered in the Steam Store for a game (no API key required).
+    /// Lists the DLCs with achievements for a game (no API key required).
+    /// Queries SteamHunters' public achievement-groups endpoint first for exact per-DLC achievement lists,
+    /// falling back to Steam Store <c>appdetails</c> when SteamHunters has no entry or is unreachable.
     /// Results are cached in memory per AppID for the current session.
     /// </summary>
     public async Task<IReadOnlyList<SteamDlcInfo>> GetGameDlcsAsync(int appId, CancellationToken ct = default)
@@ -142,6 +144,16 @@ public sealed class SteamService
             return [];
         if (_dlcCache.TryGetValue(appId, out var cached))
             return cached;
+
+        var shJson = await TryGetStringAsync(
+            $"https://steamhunters.com/api/GetAchievementGroups/v1?appid={appId}&includeMultiplayerGroup=false",
+            ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(shJson) && shJson.Contains("\"groups\"", StringComparison.Ordinal))
+        {
+            var shDlcs = SteamApiParser.ParseSteamHuntersDlcGroupsJson(shJson);
+            _dlcCache[appId] = shDlcs;
+            return shDlcs;
+        }
 
         var detailsJson = await TryGetStringAsync($"https://store.steampowered.com/api/appdetails?appids={appId}&l=english", ct).ConfigureAwait(false);
         var dlcIds = SteamApiParser.ParseAppDetailsDlcIds(detailsJson, appId);
