@@ -391,6 +391,10 @@
                                                           SelectedItem="{Binding SelectedTagFilter, Mode=TwoWay}" />
                                                 <CheckBox Content="{l:T 'Ocultos'}"
                                                           IsChecked="{Binding OnlyHiddenFilter, Mode=TwoWay}" />
+                                                <CheckBox Content="{l:T 'DLC'}"
+                                                          IsVisible="{Binding SelectedGameHasDlc}"
+                                                          IsChecked="{Binding ShowDlcAchievements, Mode=TwoWay}"
+                                                          ToolTip.Tip="{l:T 'Mostrar u ocultar los logros de DLC (los DLC que no tienes se ocultan automáticamente)'}" />
                                             </WrapPanel>
 
                                             <Button Grid.Column="2" Classes="icon" Margin="8,0,0,0"
@@ -507,6 +511,10 @@
                                                                     </Border>
                                                                     <Border Classes="badge tag" IsVisible="{Binding HasUserTag}">
                                                                         <TextBlock Text="{Binding UserTag, Converter={x:Static l:TranslateConverter.Instance}}" />
+                                                                    </Border>
+                                                                    <Border Classes="badge tag" IsVisible="{Binding ShowDlcBadge}"
+                                                                            ToolTip.Tip="{Binding DlcName}">
+                                                                        <TextBlock Text="{l:T 'DLC'}" />
                                                                     </Border>
                                                                     <Border Classes="badge guide" IsVisible="{Binding HasGuide}">
                                                                         <TextBlock Text="{l:T 'Guía'}" />

@@ -206,6 +206,87 @@ public static partial class LocalSteamLibraryService
         return playtimes;
     }
 
+    /// <summary>
+    /// Reads AppIDs (games and owned DLCs) from Steam's local <c>apptickets</c> section in <c>localconfig.vdf</c>.
+    /// When the base game's AppID is present here, Steam has cached ownership tickets for the game and every DLC the account owns.
+    /// </summary>
+    public static HashSet<int> GetOwnedAppTicketIds(ISteamLocator locator, string steamId64)
+    {
+        var owned = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(steamId64))
+            return owned;
+
+        string accountId;
+        try
+        {
+            accountId = AccountId(steamId64);
+        }
+        catch
+        {
+            return owned;
+        }
+
+        foreach (var root in locator.FindSteamRoots())
+        {
+            try
+            {
+                var path = Path.Combine(root, "userdata", accountId, "config", "localconfig.vdf");
+                if (!File.Exists(path))
+                    continue;
+                foreach (var appId in ParseAppTicketIds(File.ReadAllText(path)))
+                    owned.Add(appId);
+            }
+            catch
+            {
+                // Ownership detection is optional: unreadable files leave ownership unknown.
+            }
+        }
+
+        return owned;
+    }
+
+    /// <summary>Extracts every numeric AppID listed under the <c>apptickets</c> block of <c>localconfig.vdf</c>.</summary>
+    public static HashSet<int> ParseAppTicketIds(string localConfigVdf)
+    {
+        var appIds = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(localConfigVdf))
+            return appIds;
+
+        var path = new List<string>();
+        string? key = null;
+        foreach (Match token in VdfTokenRegex().Matches(localConfigVdf))
+        {
+            if (token.Value == "{")
+            {
+                path.Add(key ?? string.Empty);
+                key = null;
+            }
+            else if (token.Value == "}")
+            {
+                if (path.Count > 0)
+                    path.RemoveAt(path.Count - 1);
+                key = null;
+            }
+            else if (key is null)
+            {
+                key = token.Groups["text"].Value;
+            }
+            else
+            {
+                if (path is [.., var section] &&
+                    section.Equals("apptickets", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out int appId) &&
+                    appId > 0)
+                {
+                    appIds.Add(appId);
+                }
+                key = null;
+            }
+        }
+
+        return appIds;
+    }
+
     /// <summary>Achievements of a game as the Steam client last saw them. Empty if it has no data for that account and game.</summary>
     public static List<AchievementItem> GetAchievements(ISteamLocator locator, string steamId64, int appId)
     {

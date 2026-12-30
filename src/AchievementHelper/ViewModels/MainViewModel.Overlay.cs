@@ -434,16 +434,16 @@ public sealed partial class MainViewModel
 
     /// <summary>Missing achievements, pinned first and then the easiest ones.</summary>
     public IReadOnlyList<AchievementItem> OverlayPendingAchievements =>
-        _allAchievements
-            .Where(a => !a.IsUnlocked)
+        OwnedScopeAchievements
+            .Where(a => !a.IsUnlocked && (ShowDlcAchievements || !a.IsDlc))
             .OrderByDescending(a => a.IsPinned)
             .ThenByDescending(a => a.GlobalUnlockPercent ?? -1)
             .ToList();
 
     /// <summary>The first pinned missing achievement, or the selected one while none is pinned.</summary>
     public AchievementItem? OverlayAnchoredAchievement =>
-        _allAchievements.FirstOrDefault(a => a is { IsPinned: true, IsUnlocked: false })
-        ?? (SelectedAchievement is { IsUnlocked: false } selected ? selected : null);
+        OwnedScopeAchievements.FirstOrDefault(a => a is { IsPinned: true, IsUnlocked: false } && (ShowDlcAchievements || !a.IsDlc))
+        ?? (SelectedAchievement is { IsUnlocked: false } selected && !selected.IsUnownedDlc ? selected : null);
 
     /// <summary>The achievement whose guide the overlay shows.</summary>
     public AchievementItem? OverlayGuideAchievement => SelectedAchievement ?? OverlayAnchoredAchievement;

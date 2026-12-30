@@ -15,6 +15,9 @@ public sealed class AchievementItem : ObservableObject
     private bool _isPinned;
     private string _userTag = string.Empty;
     private bool? _friendUnlocked;
+    private bool _isDlc;
+    private string _dlcName = string.Empty;
+    private bool? _isDlcOwned;
 
     public string ApiName { get; init; } = string.Empty;
     public string DisplayName { get; init; } = string.Empty;
@@ -74,11 +77,50 @@ public sealed class AchievementItem : ObservableObject
         set
         {
             if (SetProperty(ref _userTag, value))
+            {
                 OnPropertyChanged(nameof(HasUserTag));
+                OnPropertyChanged(nameof(ShowDlcBadge));
+            }
         }
     }
 
     public bool HasUserTag => !string.IsNullOrWhiteSpace(UserTag);
+
+    public bool IsDlc
+    {
+        get => _isDlc;
+        set
+        {
+            if (SetProperty(ref _isDlc, value))
+            {
+                OnPropertyChanged(nameof(IsUnownedDlc));
+                OnPropertyChanged(nameof(ShowDlcBadge));
+            }
+        }
+    }
+
+    public string DlcName
+    {
+        get => _dlcName;
+        set => SetProperty(ref _dlcName, value);
+    }
+
+    /// <summary>Whether the current user owns the DLC this achievement belongs to, or <c>null</c> if unknown.</summary>
+    public bool? IsDlcOwned
+    {
+        get => _isDlcOwned;
+        set
+        {
+            if (SetProperty(ref _isDlcOwned, value))
+                OnPropertyChanged(nameof(IsUnownedDlc));
+        }
+    }
+
+    /// <summary>True when this achievement belongs to a DLC verified as not owned by the user (unlocked achievements are never hidden).</summary>
+    public bool IsUnownedDlc => IsDlc && IsDlcOwned == false && !IsUnlocked;
+
+    /// <summary>Shows a compact DLC badge unless the user already assigned the manual "DLC" tag.</summary>
+    public bool ShowDlcBadge => IsDlc && !string.Equals(UserTag, "DLC", StringComparison.OrdinalIgnoreCase);
 
     public bool? FriendUnlocked
     {

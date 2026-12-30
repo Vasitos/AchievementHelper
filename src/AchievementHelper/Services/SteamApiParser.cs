@@ -246,6 +246,40 @@ public static class SteamApiParser
         return string.IsNullOrWhiteSpace(name) ? null : new SteamGame { AppId = appId, Name = name };
     }
 
+    /// <summary>Extracts the list of DLC AppIDs from Steam Store's <c>appdetails</c> JSON response.</summary>
+    public static List<int> ParseAppDetailsDlcIds(string? json, int appId)
+    {
+        var result = new List<int>();
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty(appId.ToString(CultureInfo.InvariantCulture), out var appNode))
+                return result;
+            if (!appNode.TryGetProperty("success", out var successEl) || !successEl.GetBoolean())
+                return result;
+            if (!appNode.TryGetProperty("data", out var dataEl))
+                return result;
+            if (!dataEl.TryGetProperty("dlc", out var dlcEl) || dlcEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            var seen = new HashSet<int>();
+            foreach (var item in dlcEl.EnumerateArray())
+            {
+                if (item.TryGetInt32(out int dlcId) && dlcId > 0 && seen.Add(dlcId))
+                    result.Add(dlcId);
+            }
+        }
+        catch (JsonException)
+        {
+            // DLC metadata is optional.
+        }
+
+        return result;
+    }
+
     public static Dictionary<string, double> ParseGlobalPercentagesJson(string json)
     {
         var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

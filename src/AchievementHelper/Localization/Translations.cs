@@ -423,6 +423,7 @@ public static class Translations
         ["Notas del juego"] = ("Game notes", "ゲームのメモ"),
         ["Anota códigos, ideas, planes o pasos para este juego..."] = ("Write codes, ideas, plans, or steps for this game...", "このゲームのコード、メモ、計画、手順を書き留めます..."),
         ["Tus notas se guardan automáticamente para este juego y se sincronizan con el overlay."] = ("Your notes save automatically for this game and stay synced with the overlay.", "メモはこのゲームごとに自動保存され、オーバーレイと同期されます。"),
-        ["Guardado"] = ("Saved", "保存済み")
+        ["Guardado"] = ("Saved", "保存済み"),
+        ["Mostrar u ocultar los logros de DLC (los DLC que no tienes se ocultan automáticamente)"] = ("Show or hide DLC achievements (unowned DLCs are hidden automatically)", "DLC実績の表示を切り替える（未所有のDLCは自動で非表示になります）")
     };
 }

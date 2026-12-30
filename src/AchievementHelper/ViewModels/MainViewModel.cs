@@ -73,6 +73,9 @@ public sealed partial class MainViewModel : ObservableObject
     private AchievementFilterTab _selectedTab = AchievementFilterTab.Missing;
     private string _achievementFilterText = string.Empty;
     private bool _onlyHiddenFilter;
+    private bool _showDlcAchievements = true;
+    private bool _selectedGameHasDlc;
+    private IReadOnlyList<SteamDlcInfo> _selectedGameDlcs = [];
     private string _selectedSortOption = "Más fáciles primero (% global alto)";
     private AchievementItem? _selectedAchievement;
 
@@ -544,6 +547,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasActiveFilters =>
         !string.IsNullOrWhiteSpace(AchievementFilterText) ||
         OnlyHiddenFilter ||
+        (SelectedGameHasDlc && !ShowDlcAchievements) ||
         !string.Equals(SelectedTagFilter, "Todas", StringComparison.OrdinalIgnoreCase);
 
     public bool IsAutoRefreshEnabled
@@ -713,6 +717,8 @@ public sealed partial class MainViewModel : ObservableObject
                 IsBusyAchievements = false;
                 SelectedAchievement = null;
                 _allAchievements = [];
+                _selectedGameDlcs = [];
+                SelectedGameHasDlc = false;
                 NotifyAchievementSummaryChanged();
                 ApplyAchievementFilterAndSort();
                 if (value is not null)
@@ -817,6 +823,32 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>True when the selected game has DLCs listed on Steam or any achievement identified as DLC.</summary>
+    public bool SelectedGameHasDlc
+    {
+        get => _selectedGameHasDlc;
+        private set
+        {
+            if (SetProperty(ref _selectedGameHasDlc, value))
+                OnPropertyChanged(nameof(HasActiveFilters));
+        }
+    }
+
+    /// <summary>Shows or hides DLC achievements (unowned DLCs are always hidden automatically).</summary>
+    public bool ShowDlcAchievements
+    {
+        get => _showDlcAchievements;
+        set
+        {
+            if (SetProperty(ref _showDlcAchievements, value))
+            {
+                OnPropertyChanged(nameof(HasActiveFilters));
+                NotifyOverlayChanged();
+                ApplyAchievementFilterAndSort();
+            }
+        }
+    }
+
     public string SelectedSortOption
     {
         get => _selectedSortOption;
@@ -848,9 +880,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool HasSelectedAchievement => SelectedAchievement is not null;
 
-    public int TotalCount => _allAchievements.Count;
-    public int UnlockedCount => _allAchievements.Count(a => a.IsUnlocked);
-    public int MissingCount => _allAchievements.Count(a => !a.IsUnlocked);
+    private IEnumerable<AchievementItem> OwnedScopeAchievements => _allAchievements.Where(a => !a.IsUnownedDlc);
+
+    public int TotalCount => OwnedScopeAchievements.Count();
+    public int UnlockedCount => OwnedScopeAchievements.Count(a => a.IsUnlocked);
+    public int MissingCount => OwnedScopeAchievements.Count(a => !a.IsUnlocked);
     public double CompletionPercent => TotalCount == 0 ? 0.0 : (UnlockedCount * 100.0 / TotalCount);
 
     public string MissingTabHeader => L.T("Faltantes ({0})", MissingCount);
@@ -1213,7 +1247,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
-            var (items, isLocal) = await LoadAchievementsAsync(game.AppId, ct);
+            var achievementsTask = LoadAchievementsAsync(game.AppId, ct);
+            var dlcsTask = _steamService.GetGameDlcsAsync(game.AppId, ct);
+            await Task.WhenAll(achievementsTask, dlcsTask);
+            var (items, isLocal) = await achievementsTask;
             if (ct.IsCancellationRequested) return;
 
             // Attach locally cached guides and user pins/tags
@@ -1230,6 +1267,11 @@ public sealed partial class MainViewModel : ObservableObject
                     item.UserTag = note.Tag;
                 }
             }
+
+            var ownedTickets = LocalSteamLibraryService.GetOwnedAppTicketIds(_steamLocator, ResolvedSteamId64);
+            var resolvedDlcs = DlcAchievementDetector.ResolveOwnership(game.AppId, await dlcsTask, ownedTickets);
+            _selectedGameDlcs = resolvedDlcs;
+            SelectedGameHasDlc = DlcAchievementDetector.ApplyDlcMetadata(game.Name, resolvedDlcs, items);
 
             ct.ThrowIfCancellationRequested();
 
@@ -1288,7 +1330,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void ApplyAchievementFilterAndSort()
     {
-        IEnumerable<AchievementItem> query = _allAchievements;
+        IEnumerable<AchievementItem> query = OwnedScopeAchievements;
 
         query = SelectedTab switch
         {
@@ -1300,10 +1342,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (OnlyHiddenFilter)
             query = query.Where(a => a.IsHidden);
 
+        if (!ShowDlcAchievements)
+            query = query.Where(a => !a.IsDlc);
+
         query = SelectedTagFilter switch
         {
             "Solo fijados" => query.Where(a => a.IsPinned),
-            "Perdible" or "Multijugador" or "DLC" => query.Where(a => string.Equals(a.UserTag, SelectedTagFilter, StringComparison.OrdinalIgnoreCase)),
+            "DLC" => query.Where(a => a.IsDlc || string.Equals(a.UserTag, "DLC", StringComparison.OrdinalIgnoreCase)),
+            "Perdible" or "Multijugador" => query.Where(a => string.Equals(a.UserTag, SelectedTagFilter, StringComparison.OrdinalIgnoreCase)),
             _ => query
         };
 
@@ -1390,7 +1436,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (SelectedGame is null)
             return;
 
-        var missing = _allAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
+        var missing = OwnedScopeAchievements.Where(a => !a.IsUnlocked && !a.HasGuide).ToList();
         if (missing.Count == 0)
         {
             StatusMessage = L.T("Todos los logros faltantes ya tienen su guía cargada.");
@@ -1451,7 +1497,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (SelectedGame is null)
             return;
 
-        var missing = _allAchievements.Where(a => !a.IsUnlocked).ToList();
+        var missing = OwnedScopeAchievements.Where(a => !a.IsUnlocked).ToList();
         if (missing.Count == 0)
             return;
 
@@ -1514,8 +1560,9 @@ public sealed partial class MainViewModel : ObservableObject
             SelectedGame.AppId,
             SelectedAchievement.ApiName,
             new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
+        SelectedGameHasDlc = DlcAchievementDetector.ApplyDlcMetadata(SelectedGame.Name, _selectedGameDlcs, _allAchievements);
+        NotifyAchievementSummaryChanged();
         ApplyAchievementFilterAndSort();
-        NotifyOverlayChanged();
     }
 
     private async Task SetSelectedAchievementTagAsync(string tag)
@@ -1531,8 +1578,9 @@ public sealed partial class MainViewModel : ObservableObject
             SelectedGame.AppId,
             SelectedAchievement.ApiName,
             new AchievementNote { IsPinned = SelectedAchievement.IsPinned, Tag = SelectedAchievement.UserTag });
+        SelectedGameHasDlc = DlcAchievementDetector.ApplyDlcMetadata(SelectedGame.Name, _selectedGameDlcs, _allAchievements);
+        NotifyAchievementSummaryChanged();
         ApplyAchievementFilterAndSort();
-        NotifyOverlayChanged();
     }
 
     private async Task CompareWithFriendAsync()
@@ -1641,6 +1689,9 @@ public sealed partial class MainViewModel : ObservableObject
         OpenAiApiKey = string.Empty;
         _userLibraryGames.Clear();
         _allAchievements.Clear();
+        _selectedGameDlcs = [];
+        SelectedGameHasDlc = false;
+        ShowDlcAchievements = true;
         _checklists.Clear();
         _gameNotes.Clear();
         DisplayedGames.Clear();
@@ -1664,6 +1715,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         AchievementFilterText = string.Empty;
         OnlyHiddenFilter = false;
+        ShowDlcAchievements = true;
         SelectedTagFilter = "Todas";
     }
 
