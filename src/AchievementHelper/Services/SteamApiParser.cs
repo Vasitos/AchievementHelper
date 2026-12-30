@@ -246,6 +246,89 @@ public static class SteamApiParser
         return string.IsNullOrWhiteSpace(name) ? null : new SteamGame { AppId = appId, Name = name };
     }
 
+    /// <summary>Extracts the list of DLC AppIDs from Steam Store's <c>appdetails</c> JSON response.</summary>
+    public static List<int> ParseAppDetailsDlcIds(string? json, int appId)
+    {
+        var result = new List<int>();
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty(appId.ToString(CultureInfo.InvariantCulture), out var appNode))
+                return result;
+            if (!appNode.TryGetProperty("success", out var successEl) || !successEl.GetBoolean())
+                return result;
+            if (!appNode.TryGetProperty("data", out var dataEl))
+                return result;
+            if (!dataEl.TryGetProperty("dlc", out var dlcEl) || dlcEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            var seen = new HashSet<int>();
+            foreach (var item in dlcEl.EnumerateArray())
+            {
+                if (item.TryGetInt32(out int dlcId) && dlcId > 0 && seen.Add(dlcId))
+                    result.Add(dlcId);
+            }
+        }
+        catch (JsonException)
+        {
+            // DLC metadata is optional.
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Parses SteamHunters <c>GetAchievementGroups/v1</c> JSON into per-DLC achievement groups.
+    /// Free content updates without a positive <c>dlcAppId</c> are excluded so only paid/store DLCs are returned.
+    /// </summary>
+    public static List<SteamDlcInfo> ParseSteamHuntersDlcGroupsJson(string? json)
+    {
+        var result = new List<SteamDlcInfo>();
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("groups", out var groupsEl) || groupsEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            foreach (var group in groupsEl.EnumerateArray())
+            {
+                if (!group.TryGetProperty("dlcAppId", out var idEl) || !idEl.TryGetInt32(out int dlcAppId) || dlcAppId <= 0)
+                    continue;
+
+                var name = group.TryGetProperty("dlcAppName", out var dlcNameEl) ? dlcNameEl.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name) && group.TryGetProperty("name", out var nameEl))
+                    name = nameEl.GetString();
+                name = string.IsNullOrWhiteSpace(name) ? $"DLC #{dlcAppId}" : name.Trim();
+
+                var apiNames = new List<string>();
+                if (group.TryGetProperty("achievementApiNames", out var apiEl) && apiEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in apiEl.EnumerateArray())
+                    {
+                        var api = item.GetString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(api))
+                            apiNames.Add(api);
+                    }
+                }
+
+                if (apiNames.Count > 0)
+                    result.Add(new SteamDlcInfo(dlcAppId, name, IsOwned: null, AchievementApiNames: apiNames));
+            }
+        }
+        catch (JsonException)
+        {
+            // SteamHunters metadata is optional; caller falls back to Steam Store appdetails.
+        }
+
+        return result;
+    }
+
     public static Dictionary<string, double> ParseGlobalPercentagesJson(string json)
     {
         var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

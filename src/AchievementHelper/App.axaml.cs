@@ -87,8 +87,36 @@ public sealed partial class App : Application
                         }
                     }
                 };
+                // Automatically opens the overlay in its last saved position when a Steam game starts.
+                var launchWatcher = new GameLaunchWatcher();
+                var isCheckingLaunch = false;
+                var launchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                launchTimer.Tick += async (_, _) =>
+                {
+                    if (isCheckingLaunch || !viewModel.AutoOpenOverlayOnGameStart)
+                        return;
+                    isCheckingLaunch = true;
+                    try
+                    {
+                        var running = await Task.Run(platform.Foreground.GetRunningSteamAppIds);
+                        var launchedAppId = launchWatcher.Update(running);
+                        if (launchedAppId is int appId)
+                            viewModel.OnGameLaunched(appId);
+                    }
+                    catch
+                    {
+                        // Ignore transient Steam registry errors.
+                    }
+                    finally
+                    {
+                        isCheckingLaunch = false;
+                    }
+                };
+                launchTimer.Start();
+
                 window.Closed += (_, _) =>
                 {
+                    launchTimer.Stop();
                     overlay?.Shutdown();
                     checklistOverlay?.Shutdown();
                 };
@@ -96,6 +124,7 @@ public sealed partial class App : Application
                 viewModel.LanguageChanged += () =>
                 {
                     // Release hotkeys before constructing the replacement overlay.
+                    launchTimer.Stop();
                     overlay?.Shutdown();
                     checklistOverlay?.Shutdown();
                     L.Use(viewModel.Language);

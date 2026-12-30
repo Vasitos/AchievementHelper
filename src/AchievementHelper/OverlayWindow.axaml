@@ -96,6 +96,8 @@
                                   IsChecked="{Binding IsOverlayModePending, Mode=TwoWay}" />
                     <ToggleButton Content="{l:T 'Guía'}" Theme="{StaticResource SegmentedToggleTheme}"
                                   IsChecked="{Binding IsOverlayModeGuide, Mode=TwoWay}" />
+                    <ToggleButton Content="{l:T 'Notas'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                  IsChecked="{Binding IsOverlayModeNotes, Mode=TwoWay}" />
                 </StackPanel>
 
                 <!-- Content (always visible with MinHeight when unfolded) -->
@@ -117,20 +119,82 @@
                                        Text="{l:T 'Ningún logro anclado: ancla uno desde la ventana principal.'}" />
                         </StackPanel>
 
-                        <!-- Missing achievements -->
+                        <!-- Missing achievements (uniform full-width Steam list cards) -->
                         <StackPanel Spacing="6" IsVisible="{Binding IsOverlayModePending}">
                             <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding HasNoOverlayPending}"
                                        Text="{l:T 'No te falta ningún logro en este juego.'}" />
-                            <ItemsControl ItemsSource="{Binding OverlayPendingAchievements}">
+                            <ItemsControl ItemsSource="{Binding OverlayPendingAchievements}" HorizontalAlignment="Stretch">
+                                <ItemsControl.Styles>
+                                    <Style Selector="Button.pending-card">
+                                        <Setter Property="Background" Value="{StaticResource CardBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                                        <Setter Property="BorderThickness" Value="1" />
+                                        <Setter Property="CornerRadius" Value="{StaticResource Radius}" />
+                                        <Setter Property="Padding" Value="10,8" />
+                                        <Setter Property="MinHeight" Value="68" />
+                                        <Setter Property="Margin" Value="0,0,0,6" />
+                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Cursor" Value="Hand" />
+                                        <Setter Property="Template">
+                                            <ControlTemplate>
+                                                <Border Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                                        Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                                      HorizontalAlignment="Stretch"
+                                                                      VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter>
+                                    </Style>
+                                    <Style Selector="Button.pending-card:pointerover">
+                                        <Setter Property="Background" Value="{StaticResource CardHoverBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    </Style>
+                                </ItemsControl.Styles>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="m:AchievementItem">
-                                        <Button Theme="{StaticResource LinkButtonTheme}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                        <Button Classes="pending-card"
                                                 Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectOverlayAchievementCommand}"
                                                 CommandParameter="{Binding}">
-                                            <StackPanel Spacing="2">
-                                                <TextBlock Classes="label" Text="{Binding DisplayName}" TextWrapping="Wrap" />
-                                                <TextBlock Classes="caption" Text="{Binding RarityLabel}" />
-                                            </StackPanel>
+                                            <Grid ColumnDefinitions="42,*" ColumnSpacing="10">
+                                                <Border Classes="picture" Classes.rare="{Binding IsRare}" Width="42" Height="42" VerticalAlignment="Center">
+                                                    <Image ctrl:RemoteImage.Url="{Binding EffectiveIconUrl}" Stretch="UniformToFill" />
+                                                </Border>
+                                                <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="3" VerticalAlignment="Center">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                        <DockPanel HorizontalSpacing="4">
+                                                            <ctrl:Icon DockPanel.Dock="Left" Data="{StaticResource IconPin}"
+                                                                       Foreground="{StaticResource AccentBrush}" Width="12" Height="12"
+                                                                       IsVisible="{Binding IsPinned}" />
+                                                            <TextBlock Classes="label" Text="{Binding DisplayName}"
+                                                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                                        </DockPanel>
+                                                        <TextBlock Grid.Column="1" Classes="caption" Text="{Binding RarityLabel}"
+                                                                   VerticalAlignment="Center" />
+                                                    </Grid>
+                                                    <WrapPanel Grid.Row="1" ItemSpacing="5" LineSpacing="3">
+                                                        <Border Classes="badge rare" IsVisible="{Binding IsRare}">
+                                                            <TextBlock Text="{l:T 'Raro'}" />
+                                                        </Border>
+                                                        <Border Classes="badge hidden" IsVisible="{Binding IsHidden}">
+                                                            <TextBlock Text="{l:T 'Oculto'}" />
+                                                        </Border>
+                                                        <Border Classes="badge tag" IsVisible="{Binding ShowDlcBadge}" ToolTip.Tip="{Binding DlcName}">
+                                                            <TextBlock Text="{l:T 'DLC'}" />
+                                                        </Border>
+                                                        <Border Classes="badge guide" IsVisible="{Binding HasGuide}">
+                                                            <TextBlock Text="{l:T 'Guía'}" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                    <TextBlock Grid.Row="2" Classes="soft" Text="{Binding EffectiveDescription}"
+                                                               TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                                </Grid>
+                                            </Grid>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -209,6 +273,42 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Per-game notepad in overlay -->
+                        <StackPanel Spacing="6" IsVisible="{Binding IsOverlayModeNotes}">
+                            <TextBlock Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !HasSelectedGame}"
+                                       Text="{l:T 'Elige un juego para guardar tus notas.'}" />
+                            <StackPanel Spacing="6" IsVisible="{Binding HasSelectedGame}">
+                                <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                    <Button Classes="small" Content="•" Theme="{StaticResource SecondaryButtonTheme}"
+                                            AutomationProperties.Name="{l:T 'Insertar viñeta'}" ToolTip.Tip="{l:T 'Insertar viñeta'}"
+                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="bullet" />
+                                    <Button Classes="small" Content="1." Theme="{StaticResource SecondaryButtonTheme}"
+                                            AutomationProperties.Name="{l:T 'Insertar numeración'}" ToolTip.Tip="{l:T 'Insertar numeración'}"
+                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="number" />
+                                    <Button Classes="small" Content="[ ]" Theme="{StaticResource SecondaryButtonTheme}"
+                                            AutomationProperties.Name="{l:T 'Insertar casilla de tarea'}" ToolTip.Tip="{l:T 'Insertar casilla de tarea'}"
+                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="checkbox" />
+                                    <Button Classes="small" Content="##" Theme="{StaticResource SecondaryButtonTheme}"
+                                            AutomationProperties.Name="{l:T 'Insertar título'}" ToolTip.Tip="{l:T 'Insertar título'}"
+                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="heading" />
+                                    <Button Classes="small" Content="{l:T 'Código'}" Theme="{StaticResource SecondaryButtonTheme}"
+                                            Command="{Binding InsertNoteFormatCommand}" CommandParameter="code" />
+                                    <ToggleButton Classes="small" Content="{l:T 'Vista previa'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                                  IsChecked="{Binding IsGameNotePreviewMode, Mode=TwoWay}" />
+                                </WrapPanel>
+                                <TextBox Text="{Binding CurrentGameNote, Mode=TwoWay}"
+                                         IsVisible="{Binding !IsGameNotePreviewMode}"
+                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="180"
+                                         AutomationProperties.Name="{l:T 'Notas del juego'}"
+                                         PlaceholderText="{l:T 'Anota códigos, ideas, planes o pasos para este juego...'}" />
+                                <Border Classes="card" Padding="10" IsVisible="{Binding IsGameNotePreviewMode}">
+                                    <SelectableTextBlock ctrl:MarkdownRenderer.MarkdownText="{Binding CurrentGameNote}" TextWrapping="Wrap" />
+                                </Border>
+                                <TextBlock Classes="caption accent" Text="{Binding GameNoteStatus}"
+                                           IsVisible="{Binding !!GameNoteStatus.Length}" />
                             </StackPanel>
                         </StackPanel>
                     </Panel>

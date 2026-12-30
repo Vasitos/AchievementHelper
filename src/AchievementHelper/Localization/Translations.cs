@@ -401,6 +401,29 @@ public static class Translations
         ["Atajos guardados."] = ("Shortcuts saved.", "ショートカットを保存しました。"),
         ["Restablecer tamaño y posición"] = ("Reset size and position", "サイズと位置をリセット"),
         ["Restablecer overlay"] = ("Reset overlay", "オーバーレイをリセット"),
-        ["Devuelve el overlay y la checklist a su tamaño, opacidad y posición originales."] = ("Restores the overlay and checklist to their default size, opacity and position.", "オーバーレイとチェックリストのサイズ・不透明度・位置を初期状態に戻します。")
+        ["Devuelve el overlay y la checklist a su tamaño, opacidad y posición originales."] = ("Restores the overlay and checklist to their default size, opacity and position.", "オーバーレイとチェックリストのサイズ・不透明度・位置を初期状態に戻します。"),
+
+        // Auto-open overlay on game start & Per-game Notepad
+        ["Abrir overlay automáticamente al iniciar un juego"] = ("Open overlay automatically when a game starts", "ゲーム起動時にオーバーレイを自動で開く"),
+        ["Abrir al iniciar un juego"] = ("Open when a game starts", "ゲーム起動時に開く"),
+        ["Coloca el overlay automáticamente encima del juego en tu última posición guardada."] = ("Automatically places the overlay over the game at your last saved position.", "最後に保存した位置でゲーム上にオーバーレイを自動で表示します。"),
+        ["Notas"] = ("Notes", "メモ"),
+        ["Elige un juego para guardar tus notas."] = ("Pick a game to keep your notes.", "メモを保存するゲームを選んでください。"),
+        ["Insertar viñeta"] = ("Insert bullet point", "箇条書きを挿入"),
+        ["Insertar numeración"] = ("Insert numbered item", "番号付きリストを挿入"),
+        ["Insertar casilla de tarea"] = ("Insert task checkbox", "チェックボックスを挿入"),
+        ["Insertar título"] = ("Insert heading", "見出しを挿入"),
+        ["• Viñeta"] = ("• Bullet", "• 箇条書き"),
+        ["1. Numeración"] = ("1. Numbered", "1. 番号付き"),
+        ["[ ] Casilla"] = ("[ ] Checkbox", "[ ] チェック"),
+        ["## Título"] = ("## Heading", "## 見出し"),
+        ["Código"] = ("Code", "コード"),
+        ["Código: "] = ("Code: ", "コード: "),
+        ["Vista previa"] = ("Preview", "プレビュー"),
+        ["Notas del juego"] = ("Game notes", "ゲームのメモ"),
+        ["Anota códigos, ideas, planes o pasos para este juego..."] = ("Write codes, ideas, plans, or steps for this game...", "このゲームのコード、メモ、計画、手順を書き留めます..."),
+        ["Tus notas se guardan automáticamente para este juego y se sincronizan con el overlay."] = ("Your notes save automatically for this game and stay synced with the overlay.", "メモはこのゲームごとに自動保存され、オーバーレイと同期されます。"),
+        ["Guardado"] = ("Saved", "保存済み"),
+        ["Mostrar u ocultar los logros de DLC (los DLC que no tienes se ocultan automáticamente)"] = ("Show or hide DLC achievements (unowned DLCs are hidden automatically)", "DLC実績の表示を切り替える（未所有のDLCは自動で非表示になります）")
     };
 }

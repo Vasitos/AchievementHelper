@@ -14,8 +14,9 @@ public sealed partial class MainViewModel
     public const string OverlayModeAnchored = "Anclado";
     public const string OverlayModePending = "Pendientes";
     public const string OverlayModeGuide = "Guía";
+    public const string OverlayModeNotes = "Notas";
 
-    private static readonly string[] OverlayModes = [OverlayModeAnchored, OverlayModePending, OverlayModeGuide];
+    private static readonly string[] OverlayModes = [OverlayModeAnchored, OverlayModePending, OverlayModeGuide, OverlayModeNotes];
 
     // Geometry and shortcuts are owned by the windows; the ViewModel keeps them to persist with the rest.
     private AppSettings _overlayStore = new();
@@ -29,6 +30,7 @@ public sealed partial class MainViewModel
     private bool _isOverlayLocked;
     private bool _isOverlayFolded;
     private bool _followActiveGame = true;
+    private bool _autoOpenOverlayOnGameStart = true;
     private bool _showBorderlessOverlayHint = true;
     private bool _isBorderlessHintOpen;
     private bool _enableOverlayHotkeys;
@@ -135,8 +137,9 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(IsOverlayModeAnchored));
             OnPropertyChanged(nameof(IsOverlayModePending));
             OnPropertyChanged(nameof(IsOverlayModeGuide));
+            OnPropertyChanged(nameof(IsOverlayModeNotes));
             // The guide of the anchored achievement needs it to be the selected one, so its guide is loaded.
-            if (mode != OverlayModePending && SelectedAchievement is null && OverlayAnchoredAchievement is { } anchored)
+            if (mode is OverlayModeAnchored or OverlayModeGuide && SelectedAchievement is null && OverlayAnchoredAchievement is { } anchored)
                 SelectedAchievement = anchored;
             SaveOverlaySettings();
         }
@@ -161,6 +164,12 @@ public sealed partial class MainViewModel
         set => ChooseOverlayMode(value, OverlayModeGuide);
     }
 
+    public bool IsOverlayModeNotes
+    {
+        get => OverlayMode == OverlayModeNotes;
+        set => ChooseOverlayMode(value, OverlayModeNotes);
+    }
+
     private void ChooseOverlayMode(bool isChecked, string mode)
     {
         if (isChecked)
@@ -168,6 +177,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsOverlayModeAnchored));
         OnPropertyChanged(nameof(IsOverlayModePending));
         OnPropertyChanged(nameof(IsOverlayModeGuide));
+        OnPropertyChanged(nameof(IsOverlayModeNotes));
     }
 
     /// <summary>Between 0.3 and 1.0.</summary>
@@ -250,6 +260,17 @@ public sealed partial class MainViewModel
         set
         {
             if (SetProperty(ref _followActiveGame, value))
+                SaveOverlaySettings();
+        }
+    }
+
+    /// <summary>Automatically opens the overlay in its last saved position when a Steam game starts.</summary>
+    public bool AutoOpenOverlayOnGameStart
+    {
+        get => _autoOpenOverlayOnGameStart;
+        set
+        {
+            if (SetProperty(ref _autoOpenOverlayOnGameStart, value))
                 SaveOverlaySettings();
         }
     }
@@ -413,7 +434,7 @@ public sealed partial class MainViewModel
 
     /// <summary>Missing achievements, pinned first and then the easiest ones.</summary>
     public IReadOnlyList<AchievementItem> OverlayPendingAchievements =>
-        _allAchievements
+        VisibleScopeAchievements
             .Where(a => !a.IsUnlocked)
             .OrderByDescending(a => a.IsPinned)
             .ThenByDescending(a => a.GlobalUnlockPercent ?? -1)
@@ -421,8 +442,8 @@ public sealed partial class MainViewModel
 
     /// <summary>The first pinned missing achievement, or the selected one while none is pinned.</summary>
     public AchievementItem? OverlayAnchoredAchievement =>
-        _allAchievements.FirstOrDefault(a => a is { IsPinned: true, IsUnlocked: false })
-        ?? (SelectedAchievement is { IsUnlocked: false } selected ? selected : null);
+        VisibleScopeAchievements.FirstOrDefault(a => a is { IsPinned: true, IsUnlocked: false })
+        ?? (SelectedAchievement is { IsUnlocked: false } selected && !selected.IsUnownedDlc && (ShowDlcAchievements || !selected.IsDlc) ? selected : null);
 
     /// <summary>The achievement whose guide the overlay shows.</summary>
     public AchievementItem? OverlayGuideAchievement => SelectedAchievement ?? OverlayAnchoredAchievement;
@@ -444,6 +465,18 @@ public sealed partial class MainViewModel
         var game = _userLibraryGames.FirstOrDefault(g => g.AppId == appId) ?? DisplayedGames.FirstOrDefault(g => g.AppId == appId);
         if (game is not null)
             SelectedGame = game;
+    }
+
+    /// <summary>Called when a Steam game starts while the app is open: selects the game and opens the overlay in its last saved position.</summary>
+    public void OnGameLaunched(int appId)
+    {
+        if (!AutoOpenOverlayOnGameStart)
+            return;
+        var game = _userLibraryGames.FirstOrDefault(g => g.AppId == appId) ?? DisplayedGames.FirstOrDefault(g => g.AppId == appId);
+        if (game is not null && SelectedGame?.AppId != appId)
+            SelectedGame = game;
+        if (!IsOverlayVisible)
+            IsOverlayVisible = true;
     }
 
     /// <summary>The window tells whether the shortcut that turns click-through off could be registered.</summary>
@@ -552,6 +585,7 @@ public sealed partial class MainViewModel
         _isOverlayLocked = settings.OverlayLocked;
         _isOverlayFolded = settings.OverlayFolded;
         _followActiveGame = settings.FollowActiveGame;
+        _autoOpenOverlayOnGameStart = settings.AutoOpenOverlayOnGameStart;
         _showBorderlessOverlayHint = settings.ShowBorderlessOverlayHint;
         _enableOverlayHotkeys = settings.EnableOverlayHotkeys;
         _toggleOverlayHotkeyInput = string.IsNullOrWhiteSpace(settings.ToggleOverlayHotkey) ? "Ctrl+Alt+O" : settings.ToggleOverlayHotkey;
@@ -567,9 +601,9 @@ public sealed partial class MainViewModel
         foreach (var name in new[]
         {
             nameof(OverlayMode), nameof(OverlayOpacity), nameof(OverlayOpacityPercentText),
-            nameof(IsOverlayLocked), nameof(IsOverlayFolded), nameof(FollowActiveGame),
+            nameof(IsOverlayLocked), nameof(IsOverlayFolded), nameof(FollowActiveGame), nameof(AutoOpenOverlayOnGameStart),
             nameof(ShowBorderlessOverlayHint), nameof(EnableOverlayHotkeys), nameof(IsOverlayModeAnchored), nameof(IsOverlayModePending),
-            nameof(IsOverlayModeGuide), nameof(ToggleOverlayHotkey), nameof(ClickThroughHotkey),
+            nameof(IsOverlayModeGuide), nameof(IsOverlayModeNotes), nameof(ToggleOverlayHotkey), nameof(ClickThroughHotkey),
             nameof(ToggleOverlayHotkeyInput), nameof(ClickThroughHotkeyInput),
             nameof(SeparateChecklistOverlay), nameof(ShowEmbeddedChecklistInOverlay),
             nameof(ChecklistOverlayOpacity), nameof(ChecklistOverlayOpacityPercentText),
@@ -592,6 +626,7 @@ public sealed partial class MainViewModel
         target.OverlayLocked = _isOverlayLocked;
         target.OverlayFolded = _isOverlayFolded;
         target.FollowActiveGame = _followActiveGame;
+        target.AutoOpenOverlayOnGameStart = _autoOpenOverlayOnGameStart;
         target.ShowBorderlessOverlayHint = _showBorderlessOverlayHint;
         target.EnableOverlayHotkeys = _enableOverlayHotkeys;
         target.SeparateChecklistOverlay = _separateChecklistOverlay;

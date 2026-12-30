@@ -430,6 +430,19 @@
                                 <Border Classes="card setting">
                                     <DockPanel HorizontalSpacing="16">
                                         <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                  AutomationProperties.Name="{l:T 'Abrir overlay automáticamente al iniciar un juego'}"
+                                                  IsChecked="{Binding AutoOpenOverlayOnGameStart, Mode=TwoWay}" />
+                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Classes="label" Text="{l:T 'Abrir al iniciar un juego'}" />
+                                            <TextBlock Classes="caption" TextWrapping="Wrap"
+                                                       Text="{l:T 'Coloca el overlay automáticamente encima del juego en tu última posición guardada.'}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Classes="card setting">
+                                    <DockPanel HorizontalSpacing="16">
+                                        <CheckBox DockPanel.Dock="Right" VerticalAlignment="Center"
                                                   AutomationProperties.Name="{l:T 'Seguir al juego activo'}"
                                                   IsChecked="{Binding FollowActiveGame, Mode=TwoWay}" />
                                         <StackPanel VerticalAlignment="Center" Spacing="2">
@@ -463,6 +476,8 @@
                                                           IsChecked="{Binding IsOverlayModePending, Mode=TwoWay}" />
                                             <ToggleButton Content="{l:T 'Guía'}" Theme="{StaticResource SegmentedToggleTheme}"
                                                           IsChecked="{Binding IsOverlayModeGuide, Mode=TwoWay}" />
+                                            <ToggleButton Content="{l:T 'Notas'}" Theme="{StaticResource SegmentedToggleTheme}"
+                                                          IsChecked="{Binding IsOverlayModeNotes, Mode=TwoWay}" />
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Center" Spacing="2">
                                             <TextBlock Classes="label" Text="{l:T 'Vista del overlay'}" />

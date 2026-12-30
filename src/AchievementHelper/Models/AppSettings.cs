@@ -29,6 +29,7 @@ public sealed class AppSettings
     public bool OverlayLocked { get; set; }
     public bool OverlayFolded { get; set; }
     public bool FollowActiveGame { get; set; } = true;
+    public bool AutoOpenOverlayOnGameStart { get; set; } = true;
     public bool ShowBorderlessOverlayHint { get; set; } = true;
     public bool EnableOverlayHotkeys { get; set; }
     public string ToggleOverlayHotkey { get; set; } = "Ctrl+Alt+O";
